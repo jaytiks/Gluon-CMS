@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Types for your content | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="types-for-your-content">Types for your content</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#what-you-get">What you get</a></li><li><a href="#locals">locals</a></li><li><a href="#options">Options</a></li></ul></details></nav>
+<p><code>gluon generate:types</code> writes a type for every collection, global and block in <code>cms.config.js</code>.
+You get completion and checking in plain JavaScript (through JSDoc) and in TypeScript.</p>
+<pre><code class="language-bash">npx gluon generate:types
+</code></pre>
+<p>Run it after changing the config, and commit the file. It reads only the config, not the database,
+and leaves the file alone when nothing changed.</p>
+<h2 id="what-you-get">What you get</h2>
+<pre><code class="language-js">// With src/lib/cms-types.d.ts in the project, the Local API knows your content:
+const { docs } = await cms.find({ collection: 'products' });
+docs[0].minerals.calcium;          // number | null
+cms.find({ collection: 'product' }); // error: no such collection
+</code></pre>
+<p>Name a type in your own code:</p>
+<pre><code class="language-js">/** @type {{ product: import('#lib/cms-types').Product }} */
+let { product } = $props();
+</code></pre>
+<ul>
+<li>Names come from the English singular label: <code>labels: { singular: 'Product' }</code> → <code>Product</code>;
+blocks get <code>Block</code> at the end (<code>HeroBlock</code>).</li>
+<li>Fields that may be empty are <code>| null</code>. Required fields are not; a <strong>draft</strong> can still lack them,
+so check when you read drafts.</li>
+<li>A field with its own <code>access.read</code> is optional, because it can be left out.</li>
+<li>Relationships and uploads are <code>string | Product</code>: an id, or the entry when <code>depth</code> loaded it.
+Check with <code>typeof value === 'object'</code>.</li>
+</ul>
+<h2 id="locals"><code>locals</code></h2>
+<p>Tell SvelteKit what <code>cms.handle</code> puts on <code>locals</code>:</p>
+<pre><code class="language-ts">// src/app.d.ts
+import type { GluonLocals } from 'gluon-cms/types';
+
+declare global {
+  namespace App {
+    interface Locals extends GluonLocals {}
+  }
+}
+</code></pre>
+<h2 id="options">Options</h2>
+<pre><code class="language-js">typescript: { outputFile: 'src/lib/cms-types.d.ts', format: 'dts' } // the defaults
+</code></pre>
+<p><code>format: 'jsdoc'</code> writes <code>@typedef</code>s to a <code>.js</code> file (default <code>src/lib/cms-types.js</code>) instead. They
+can be imported by name, but they cannot type the Local API: only a <code>.d.ts</code> file can.
+The command line can override both: <code>--format jsdoc --out src/types.js</code>.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../types.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html" aria-current="page">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

@@ -1,0 +1,470 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin panel | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="admin-panel">Admin panel</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#mounting-it">Mounting it</a></li><li><a href="#editing-linked-documents-files-rich-text-and-blocks">Editing linked documents, files, rich text and blocks</a></li><li><a href="#collection-options">Collection options</a></li><li><a href="#field-options">Field options</a></li><li><a href="#access-in-the-panel">Access in the panel</a></li><li><a href="#search">Search</a></li><li><a href="#media-folders">Media folders</a></li><li><a href="#trash">Trash</a></li><li><a href="#rebuilding-a-static-site">Rebuilding a static site</a></li><li><a href="#drafts-history-and-preview">Drafts, history and preview</a></li><li><a href="#scheduled-publishing">Scheduled publishing</a></li><li><a href="#when-two-people-edit-the-same-entry">When two people edit the same entry</a></li><li><a href="#interface-language">Interface language</a></li><li><a href="#appearance">Appearance</a></li><li><a href="#accounts">Accounts</a></li><li><a href="#keyboard">Keyboard</a></li><li><a href="#javascript">JavaScript</a></li><li><a href="#what-it-is-tested-with">What it is tested with</a></li></ul></details></nav>
+<p>The admin panel is generated from <code>cms.config.js</code>. It lives inside your SvelteKit app at
+<code>/admin</code> (change it with <code>routes.admin</code>), uses the same Local API as your own code, and so
+applies the same validation, access control and hooks.</p>
+<p>It has sign-in with optional two-factor authentication, password reset, a dashboard, list views,
+edit forms for every field type (including rich text, uploads, relationships and blocks), globals, a
+media library with <a href="#media-folders">folders</a>, an account page (sessions, API keys) and an Arabic
+(right-to-left) interface. Collections can also have <a href="search.html">search</a>, a <a href="config.html#trash">trash</a>,
+and <a href="drafts.html">drafts</a> with publishing per language, scheduled publishing, version history and live
+preview. For content languages, see <a href="localization.html">Localization</a>.</p>
+<h2 id="mounting-it">Mounting it</h2>
+<p>Gluon needs SvelteKit 3 and Svelte 5. Three files, after the hook from
+<a href="getting-started.html#3b-add-the-hook-and-the-rest-api-route">getting started</a>:</p>
+<pre><code class="language-js">// src/routes/(cms)/admin/[...path]/+page.server.js
+export { load, actions } from 'gluon-cms/sveltekit/admin';
+</code></pre>
+<pre><code class="language-svelte">&lt;!-- src/routes/(cms)/admin/[...path]/+page.svelte --&gt;
+&lt;script&gt;
+  import { Admin } from 'gluon-cms/admin';
+  let { data, form } = $props();
+&lt;/script&gt;
+
+&lt;Admin {data} {form} /&gt;
+</code></pre>
+<p>The <code>(cms)</code> folder is a SvelteKit route group: it does not appear in the URL. Put your site's
+pages and their layout in a sibling group, <code>src/routes/(site)/</code>, so the site's header, footer and
+styles do not wrap the admin panel. The panel's styles are scoped to <code>.g-admin</code> and do not leak
+into your site.</p>
+<p><strong>Running behind adapter-node:</strong> set the <code>ORIGIN</code> environment variable to the site's public URL
+(<code>ORIGIN=https://example.com node build</code>), or configure <code>PROTOCOL_HEADER</code> and <code>HOST_HEADER</code> if a
+proxy sets them. Without it, SvelteKit cannot tell that a form was posted from your own site and
+refuses every admin form with &quot;Cross-site POST form submissions are forbidden&quot; (403).</p>
+<p><strong>Uploads:</strong> adapter-node refuses request bodies over 512 KB by default, which stops file uploads
+from the panel. Set <code>BODY_SIZE_LIMIT</code> a little above your largest <code>maxFileSize</code>
+(<code>BODY_SIZE_LIMIT=25M</code>). See <a href="media.html#deploying">media.md</a>.</p>
+<h2 id="editing-linked-documents-files-rich-text-and-blocks">Editing linked documents, files, rich text and blocks</h2>
+<ul>
+<li><strong>Relationship and upload fields</strong> list the chosen documents (each opens its own edit page in a
+new tab) with a search box below: type to search, &lt;kbd&gt;↓&lt;/kbd&gt;/&lt;kbd&gt;↑&lt;/kbd&gt; to move through the
+results, &lt;kbd&gt;Enter&lt;/kbd&gt; to choose. Only documents the editor may read, and that the field's
+<code>filterOptions</code> allow, are offered. Upload fields show thumbnails and an <strong>Upload new</strong> button
+that uploads a file in a dialog without leaving the page.</li>
+<li><strong>Upload collections</strong> have a file chooser (with drag and drop), a preview, and the focal point:
+click the image or use the two sliders. Their list is a grid of thumbnails, or a table. They can have
+<a href="#media-folders">folders</a>.</li>
+<li><strong>Rich text</strong> has a toolbar with only what the field's <code>features</code> allow. The editor loads when
+the field is shown, so pages without rich text never download it. Links open a dialog: a web
+address (checked: <code>javascript:</code> and similar are refused) or a document chosen with a search
+box. <strong>Insert image or file</strong> picks from, or uploads to, the allowed upload collections.</li>
+<li><strong>Blocks</strong> work like array rows; <strong>Add block</strong> asks which kind (with each block's description).</li>
+</ul>
+<h2 id="collection-options">Collection options</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>admin.useAsTitle</code></td>
+  <td><code>title</code> if there is one, else <code>id</code></td>
+  <td>Names an entry in lists, headings and breadcrumbs.</td>
+</tr>
+<tr>
+  <td><code>admin.defaultColumns</code></td>
+  <td>the title, up to 3 more simple fields, <code>updatedAt</code></td>
+  <td>List columns, by field name.</td>
+</tr>
+<tr>
+  <td><code>admin.listSearchableFields</code></td>
+  <td><code>[useAsTitle]</code></td>
+  <td>Fields the list's search box looks in (<code>like</code>, any of them). With <a href="search.html"><code>search</code></a> it also finds words in the indexed text.</td>
+</tr>
+<tr>
+  <td><code>admin.group</code></td>
+  <td>&quot;Collections&quot;</td>
+  <td>Navigation heading. String or <code>{ en, ar }</code>.</td>
+</tr>
+<tr>
+  <td><code>admin.description</code></td>
+  <td>—</td>
+  <td>Shown under the list heading.</td>
+</tr>
+<tr>
+  <td><code>admin.hidden</code></td>
+  <td><code>false</code></td>
+  <td>Leave the collection out of the navigation and dashboard.</td>
+</tr>
+<tr>
+  <td><code>admin.pagination</code></td>
+  <td><code>{ defaultLimit: 25, limits: [10, 25, 50, 100] }</code></td>
+  <td>Page sizes offered in the list.</td>
+</tr>
+<tr>
+  <td><code>defaultSort</code></td>
+  <td><code>-createdAt</code></td>
+  <td>The list's initial sort.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Globals take <code>admin.group</code>, <code>admin.description</code> and <code>admin.hidden</code>.</p>
+<h2 id="field-options">Field options</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>admin.description</code></td>
+  <td>Help text under the label, linked to the input with <code>aria-describedby</code>.</td>
+</tr>
+<tr>
+  <td><code>admin.placeholder</code></td>
+  <td>Placeholder text. Do not use it instead of a label or description.</td>
+</tr>
+<tr>
+  <td><code>admin.position</code></td>
+  <td><code>'sidebar'</code> puts the field in the edit form's side column.</td>
+</tr>
+<tr>
+  <td><code>admin.readOnly</code></td>
+  <td>Shown, not editable. The server still accepts writes from code; use field <code>access</code> to refuse them.</td>
+</tr>
+<tr>
+  <td><code>admin.hidden</code></td>
+  <td>Not shown, and not sent to the browser.</td>
+</tr>
+<tr>
+  <td><code>admin.width</code></td>
+  <td>Inside a <code>row</code>: a CSS width such as <code>'50%'</code>. Fields share the line on wide screens and stack on narrow ones.</td>
+</tr>
+<tr>
+  <td><code>admin.condition</code></td>
+  <td>Show the field only when sibling data matches (below). Hidden fields keep their values.</td>
+</tr>
+<tr>
+  <td><code>admin.step</code></td>
+  <td>Number fields: the step for the keyboard arrows.</td>
+</tr>
+<tr>
+  <td><code>admin.rows</code></td>
+  <td>Textarea: visible lines.</td>
+</tr>
+<tr>
+  <td><code>admin.date.pickerAppearance</code></td>
+  <td><code>dayOnly</code> (default), <code>dayAndTime</code> or <code>timeOnly</code>. Stored as ISO 8601 UTC; <code>dayAndTime</code> is shown and entered in the editor's local time.</td>
+</tr>
+<tr>
+  <td><code>admin.initCollapsed</code></td>
+  <td>Arrays and collapsibles: start closed.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="conditions">Conditions</h3>
+<p>Conditions are data, not functions, so the browser and the server read them the same way. They
+refer to sibling fields (fields in the same group, array row or block):</p>
+<pre><code class="language-js">{ name: 'url', type: 'text', admin: { condition: { field: 'kind', equals: 'external' } } }
+{ name: 'note', type: 'text', admin: { condition: { or: [
+  { field: 'status', in: ['draft', 'review'] },
+  { field: 'featured', equals: true }
+] } } }
+</code></pre>
+<p>Operators: <code>equals</code>, <code>notEquals</code>, <code>in</code>, <code>exists</code> (<code>true</code> or <code>false</code>), combined with <code>and</code> / <code>or</code>.
+The config check refuses conditions that name a field that is not a sibling.</p>
+<h2 id="access-in-the-panel">Access in the panel</h2>
+<ul>
+<li><strong>Who may use it:</strong> <code>access.admin</code> on the admin user collection (<code>admin.user</code>). Default: any
+signed-in user of that collection. Others see &quot;No access&quot;.</li>
+<li><strong>Collections and globals:</strong> the panel hides what the user cannot do (no &quot;Create&quot; button
+without <code>create</code> access, no Delete without <code>delete</code> access, no trash without it, read-only forms without <code>update</code>).
+An access function that returns a filter is checked against the open document.</li>
+<li><strong>Fields:</strong> a field whose <code>access.read</code> refuses is not shown; one whose <code>access.update</code> (or
+<code>create</code>) refuses is shown read-only. Inside arrays and blocks, a field's rule is evaluated
+once with the whole document, not once per row.</li>
+<li>Hiding a control is a convenience. Every save goes through the Local API as the signed-in user,
+which checks access again.</li>
+</ul>
+<h2 id="search">Search</h2>
+<p>When a collection has <a href="search.html"><code>search</code></a>, every page of the panel has a search box in its header.
+&lt;kbd&gt;/&lt;/kbd&gt; moves to it, unless you are typing in a field. It works without JavaScript.</p>
+<p>The results page (<code>/admin/search</code>) lists what was found, best match first, 20 a page: the title and a
+piece of the text with the words marked, the collection, and the status where there are drafts. You can
+narrow it to one collection. It searches in the content language you are using, the latest drafts where
+you may read them, and only collections you may read and the panel does not hide. Each result opens its
+edit page.</p>
+<p>In these collections the search box of the list, the trash and the relationship pickers also finds
+words anywhere in the indexed text, in addition to <code>admin.listSearchableFields</code>.</p>
+<h2 id="media-folders">Media folders</h2>
+<p>In upload collections with <a href="media.html#folders"><code>folders</code></a>:</p>
+<ul>
+<li>The list shows the folders first, then the files in the open folder. The path at the top leads back.
+Each folder has its own address, so it can be bookmarked.</li>
+<li><strong>New folder</strong> makes one in the open folder. Inside a folder there are also <strong>Rename</strong>, <strong>Move</strong> and
+<strong>Delete folder</strong>.</li>
+<li><strong>Delete folder</strong> deletes everything in it too. It says how many folders and files that is, and whether
+the files can be restored, before anything happens. If someone changes the folder meanwhile, it asks
+again with the new numbers.</li>
+<li><strong>To move files,</strong> tick them and choose <strong>Move to…</strong>. You can also change <strong>Folder</strong> on a file's own page.</li>
+<li><strong>Create</strong> opens the form with the open folder chosen.</li>
+<li><strong>Searching and filtering</strong> look in every folder and show where each file is. <strong>Clear search</strong> goes back
+to the folder you were in.</li>
+<li>Upload fields and <strong>Insert image or file</strong> have a folder menu beside the search box. <strong>Upload new</strong> puts
+the file in the folder chosen there.</li>
+</ul>
+<p>People without <code>update</code> access see the folders without the buttons.</p>
+<h2 id="trash">Trash</h2>
+<p>In collections with <a href="config.html#trash"><code>trash</code></a>, deleting can be undone.</p>
+<ul>
+<li>The edit view's button is <strong>Move to trash</strong>. The entry disappears from the site and the lists.</li>
+<li>The list has a link <strong>Trash (n)</strong>, shown to people who may read the trash (<code>read</code> and <code>delete</code>
+access and, with drafts, <code>readVersions</code>).</li>
+<li>The trash page (<code>/admin/collections/&lt;collection&gt;/trash</code>) lists entries with the date they were
+deleted, newest first, with search and pages. It says after how many days they are removed, if
+<code>retentionDays</code> is set.</li>
+<li><strong>Restore</strong> brings an entry back as it was: what was published is live again.</li>
+<li><strong>Delete permanently</strong> asks first and cannot be undone. It removes the entry, its versions and its
+files, and clears links to it.</li>
+<li>If someone else restored or deleted the entry in the meantime, you are told and nothing else
+happens.</li>
+<li>If someone moves an entry to the trash while you are editing it, your save is refused and says so.
+Your changes stay on the page, so you can save again once the entry is restored.</li>
+<li>Fields that link to an entry in the trash show <strong>In the trash</strong>, without its content. The link is
+kept, and the form can be saved.</li>
+</ul>
+<h2 id="rebuilding-a-static-site">Rebuilding a static site</h2>
+<p>When the config has <a href="deployment.html#static-sites-rebuild-when-content-changes"><code>rebuild</code></a>, the
+dashboard shows a <em>Website</em> section. The site follows content changes by itself; the button acts at
+once, for example to retry after a failure.</p>
+<ul>
+<li>With a deploy hook (<code>url</code> or <code>trigger</code>) the button is <strong>Rebuild site</strong>. It requests a build.</li>
+<li>With <code>inApp</code> the button is <strong>Update site</strong>. It renders the static pages again and reports when that
+has finished. If it fails, visitors still see the previous version and Gluon tries again. The
+button is disabled on a server not started with <code>gluon start</code>, without <code>ORIGIN</code>, or with a build
+Gluon does not support; the section and the server log say what to do.</li>
+</ul>
+<p>The section shows how many changes are waiting and the time and result of the last attempt. It is
+shown to users allowed by <code>rebuild.access</code> (default: anyone who may update content that triggers
+rebuilds), and each press is recorded in the audit log as <code>site.rebuild</code>.</p>
+<h2 id="drafts-history-and-preview">Drafts, history and preview</h2>
+<p>On collections and globals with <code>versions.drafts</code> the edit view has <strong>Save draft</strong> and <strong>Publish
+‹language›</strong> buttons, a status per language, &quot;More publishing options&quot; (publish all, unpublish),
+a <strong>Version history</strong> link, with <code>versions.drafts.schedule</code> a <a href="#scheduled-publishing"><strong>Schedule</strong></a>
+section and, with <code>admin.livePreview</code>, a <strong>Live preview</strong> button that opens
+the page beside the form. Lists get a Status column and filter. Users without <code>readVersions</code> see
+only what is published, without these controls. Details: <a href="drafts.html">drafts.md</a>.</p>
+<h2 id="scheduled-publishing">Scheduled publishing</h2>
+<p>With <a href="drafts.html#scheduled-publishing"><code>versions.drafts.schedule</code></a>, the edit view of an existing
+document or global has a <strong>Schedule</strong> section beside the publish buttons.</p>
+<ul>
+<li><strong>Publish on</strong> and <strong>Take off the site on</strong> take a date and time in your own time zone, which the
+panel names. On a site with several languages choose the language you are editing or <strong>All
+languages</strong>. <strong>Save and schedule</strong> saves the draft and then sets the dates. A date left empty is
+cancelled for that choice if the form showed one; otherwise nothing changes for it.</li>
+<li>What is planned is listed above, per language, with a <strong>Cancel</strong> button for each. The latest
+saved draft is what gets published, so later saves are included.</li>
+<li>If the draft could not be published as it is now, a warning lists why. The dates are still saved.</li>
+<li>A failed entry is shown as an error with its reasons. Fix the draft and schedule it again, or
+cancel it.</li>
+<li>Publishing or unpublishing by hand removes the matching planned entry.</li>
+<li>Lists show <strong>Scheduled ‹date›</strong>, <strong>Until ‹date›</strong> or <strong>Scheduling failed</strong> beside the status, for
+the language listed.</li>
+</ul>
+<p>A new document has to be saved once before it can be scheduled. The section and the <strong>Cancel</strong>
+buttons are part of the edit form, so they need <code>update</code>; users without <code>readVersions</code> see neither
+them nor the marks in lists.</p>
+<h2 id="when-two-people-edit-the-same-entry">When two people edit the same entry</h2>
+<p>The second save never silently undoes the first. If someone else saved the document or global
+after you opened it, your save is refused and nothing is written. The panel then shows <strong>This was
+changed while you were editing</strong>:</p>
+<ul>
+<li>who saved and when (the name is shown only for entries with versions, and only if you may read
+them and the user; otherwise it says <em>Someone</em>);</li>
+<li>the fields that changed since you opened it;</li>
+<li>apart from those, the fields you changed too.</li>
+</ul>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Button</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>Save my changes</strong></td>
+  <td>Takes the latest version, puts your changed fields on top of it, and saves. Fields you did not change keep the other person's values.</td>
+</tr>
+<tr>
+  <td><strong>Discard mine and load the latest</strong></td>
+  <td>Shows the latest version and drops your changes, including a chosen file and a typed password.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If you close the dialog, your text stays in the form. A banner with a <strong>Review changes</strong> button
+stays above it, and saving again opens the dialog again.</p>
+<ul>
+<li><strong>Other languages.</strong> If the other person changed only another language, you are not asked. The
+panel saves again by itself. If this keeps happening, it shows an error message.</li>
+<li><strong>Autosave.</strong> No dialog opens while you type. Autosave pauses and the banner appears. Choose
+<strong>Review changes</strong> to go on.</li>
+<li><strong>Arrays, blocks and rich text</strong> are kept whole. They are not merged inside: if you both changed
+one, yours replaces theirs. Fields in a group are compared one by one.</li>
+<li><strong>No locking.</strong> Nobody is stopped from opening an entry, and the panel does not show who else is
+editing it. You find out when you save.</li>
+<li><strong>Editors who may not see drafts</strong> (<code>update</code> without <code>readVersions</code>) see the published version, so a
+newer draft by someone else is not shown to them, and their save replaces it.</li>
+<li>The check is made when a form is saved. Delete, unpublish and restore are not checked.</li>
+</ul>
+<p>Code and API clients can ask for the same check: see
+<a href="local-api.html#refusing-to-overwrite-a-newer-change">Local API</a> and
+<a href="rest-api.html#refusing-to-overwrite-a-newer-change">REST API</a>.</p>
+<h2 id="interface-language">Interface language</h2>
+<p>The button in the header (and on the sign-in pages) switches the panel between English and
+Arabic; Arabic is laid out right to left. Your own labels are shown as written, so give them as
+<code>{ en, ar }</code>. Details: <a href="localization.html#the-admin-panel-in-arabic">localization.md</a>.</p>
+<h2 id="appearance">Appearance</h2>
+<p>The appearance selector in the header and on sign-in pages lets you choose <strong>Light</strong>, <strong>Dark</strong>,
+or <strong>System</strong> (the default, which follows your device settings). The choice stays in your browser
+across visits and only changes the admin panel, not the public site or its live preview.</p>
+<h2 id="accounts">Accounts</h2>
+<ul>
+<li><strong>First account:</strong> on an empty database every admin URL leads to &quot;Create the first account&quot;.
+The server creates it with <code>overrideAccess</code> and, when the collection has a <code>roles</code> select
+field, gives it every role (or the first, if the field takes one value). The form hides
+<code>roles</code> for this reason.</li>
+<li><strong>Account page</strong> (<code>/admin/account</code>): sign out your other sessions, and create or revoke API
+keys when the collection has <code>auth.apiKeys</code>. A new key is shown once. API keys can only be
+managed from a signed-in browser session, never with another API key.</li>
+<li><strong>Two-factor authentication</strong> (details in <a href="auth.html#two-factor-authentication">auth.md</a>):<ul>
+<li><em>Signing in:</em> after a correct password, accounts with two-factor authentication get a second
+page (<code>/admin/login/verify</code>) asking for the 6-digit code from the authenticator app, or a
+recovery code. The pending sign-in is kept in a short-lived <code>HttpOnly</code>, <code>SameSite=Strict</code>
+cookie (<code>__Host-gluon_mfa</code> over HTTPS), which is not a session. A password reset leads to the
+same page.</li>
+<li><em>Setting it up</em> (<code>/admin/account/two-factor</code>, linked from the account page): <strong>Start setup</strong>
+shows a link that opens the authenticator app on a phone and the setup key to type in
+otherwise (there is no QR code: Gluon adds no dependency to draw one); a valid code turns it
+on; the ten recovery codes are then shown once, with a copy button.</li>
+<li><em>Account page:</em> how many recovery codes are left, <strong>Generate new recovery codes</strong> (needs an
+app code) and <strong>Turn off two-factor authentication</strong> (needs the password and a code).</li>
+<li><em>Required</em> (<code>auth.mfa.required</code>): a covered user who has not set it up is sent to the setup
+page from every admin URL, and every other admin action is refused, until they do.</li>
+</ul>
+</li>
+<li><strong>Another user's page</strong> (for users allowed to update it): unlock an account locked after too
+many failed sign-ins, and sign out all its sessions. Admins (<code>auth.mfa.isAdmin</code>) can also
+<strong>Reset two-factor authentication</strong> for someone who lost their phone and recovery codes; it
+also signs them out everywhere.</li>
+<li>Changing your own password or email address asks for your current password. A new password keeps your
+current session and ends the others.</li>
+</ul>
+<h2 id="keyboard">Keyboard</h2>
+<p>The panel works without a mouse:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Keys</th>
+  <th>Where</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>&lt;kbd&gt;Tab&lt;/kbd&gt; first</td>
+  <td>any page</td>
+  <td>&quot;Skip to main content&quot; link</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;/&lt;/kbd&gt;</td>
+  <td>any page with search</td>
+  <td>Move to the search box (not while typing)</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;Ctrl&lt;/kbd&gt;/&lt;kbd&gt;⌘&lt;/kbd&gt; + &lt;kbd&gt;S&lt;/kbd&gt;</td>
+  <td>edit forms</td>
+  <td>Save (with drafts: save a draft; publishing is always a click)</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;Enter&lt;/kbd&gt;</td>
+  <td>date inputs under <strong>Schedule</strong></td>
+  <td>Save and schedule</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;←&lt;/kbd&gt; &lt;kbd&gt;→&lt;/kbd&gt; &lt;kbd&gt;Home&lt;/kbd&gt; &lt;kbd&gt;End&lt;/kbd&gt;</td>
+  <td>tabs</td>
+  <td>Move between tabs (reversed in right-to-left)</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;Enter&lt;/kbd&gt; / &lt;kbd&gt;Space&lt;/kbd&gt;</td>
+  <td>array and block row buttons</td>
+  <td>Move up/down, duplicate, remove; focus follows the row</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;↓&lt;/kbd&gt; &lt;kbd&gt;↑&lt;/kbd&gt; &lt;kbd&gt;Enter&lt;/kbd&gt; &lt;kbd&gt;Esc&lt;/kbd&gt;</td>
+  <td>search boxes in relationship and upload fields</td>
+  <td>Move through results, choose, close the list</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;Tab&lt;/kbd&gt;, then &lt;kbd&gt;←&lt;/kbd&gt; &lt;kbd&gt;→&lt;/kbd&gt; &lt;kbd&gt;Home&lt;/kbd&gt; &lt;kbd&gt;End&lt;/kbd&gt;</td>
+  <td>rich text toolbar</td>
+  <td>The toolbar is one Tab stop; arrows move between its buttons</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;Ctrl&lt;/kbd&gt;/&lt;kbd&gt;⌘&lt;/kbd&gt; + &lt;kbd&gt;B&lt;/kbd&gt;, &lt;kbd&gt;I&lt;/kbd&gt;, &lt;kbd&gt;U&lt;/kbd&gt;, &lt;kbd&gt;Z&lt;/kbd&gt;</td>
+  <td>rich text</td>
+  <td>Bold, italic, underline, undo (Tiptap's standard shortcuts)</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;←&lt;/kbd&gt; &lt;kbd&gt;→&lt;/kbd&gt; &lt;kbd&gt;Home&lt;/kbd&gt; &lt;kbd&gt;End&lt;/kbd&gt;</td>
+  <td>focal point sliders</td>
+  <td>Move the focal point</td>
+</tr>
+<tr>
+  <td>&lt;kbd&gt;Esc&lt;/kbd&gt;</td>
+  <td>dialogs</td>
+  <td>Close; focus returns to the button that opened it (to the editor after inserting a link)</td>
+</tr>
+</tbody>
+</table></div>
+<p>After a failed save, focus moves to a summary of the errors; each links to its field, opening the
+tab, collapsible or array row that holds it.</p>
+<p>Leaving a form with unsaved changes asks first.</p>
+<h2 id="javascript">JavaScript</h2>
+<p>Sign-in (including the two-factor code step and setup), password reset and sign-out work without
+JavaScript. Edit forms need it: they send the
+whole document as JSON so arrays, groups and conditions round-trip exactly.</p>
+<h2 id="what-it-is-tested-with">What it is tested with</h2>
+<p>The browser tests of <code>apps/example</code> edit, preview, publish, search and restore entries in the panel, in
+Chrome at desktop size against a production build. They do not cover every view or a tablet size, and
+their axe-core checks are of the public site, not the panel. Screen reader testing (VoiceOver, NVDA) is
+still to do.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../admin.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html" aria-current="page">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

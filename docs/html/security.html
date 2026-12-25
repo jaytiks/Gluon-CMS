@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security policy | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="security-policy">Security policy</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#supported-versions">Supported versions</a></li><li><a href="#reporting-a-vulnerability">Reporting a vulnerability</a></li><li><a href="#what-happens-next">What happens next</a></li><li><a href="#scope-notes">Scope notes</a></li></ul></details></nav>
+<h2 id="supported-versions">Supported versions</h2>
+<p>Gluon CMS is before 1.0. Security fixes go into the latest release only; there are no backports to
+older 0.x versions, so stay on the latest one.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Version</th>
+  <th>Supported</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>latest 0.x release, and <code>main</code></td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td>older 0.x releases</td>
+  <td>no: upgrade</td>
+</tr>
+</tbody>
+</table></div>
+<p>This covers the packages in this repository: <code>gluon-cms</code>, <code>create-gluon-cms</code>, <code>@gluon-cms/drizzle</code>,
+<code>@gluon-cms/db-sqlite</code>, <code>@gluon-cms/db-postgres</code>, <code>@gluon-cms/storage-s3</code> and <code>@gluon-cms/payments</code>. <code>apps/</code> holds examples, not supported
+software, but reports about them are welcome too.</p>
+<h2 id="reporting-a-vulnerability">Reporting a vulnerability</h2>
+<p><strong>Please do not open a public issue, discussion or pull request for a vulnerability.</strong></p>
+<p>Report it privately through GitHub: on the repository's <strong>Security</strong> tab choose <strong>Report a
+vulnerability</strong> (GitHub's private vulnerability reporting, which opens a draft security advisory
+only the maintainers can see). Include:</p>
+<ul>
+<li>the affected package and version, or commit;</li>
+<li>what an attacker can do, and what they need first (an account, a role, a particular config);</li>
+<li>steps or a proof of concept, ideally against <code>apps/example</code> or a minimal <code>cms.config.js</code>;</li>
+<li>any fix or mitigation you have in mind.</li>
+</ul>
+<h2 id="what-happens-next">What happens next</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th>Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Acknowledgement of your report</td>
+  <td>within 3 business days</td>
+</tr>
+<tr>
+  <td>First assessment (confirmed or not, severity)</td>
+  <td>within 7 days</td>
+</tr>
+<tr>
+  <td>Fix released, critical or high severity</td>
+  <td>within 14 days of confirmation</td>
+</tr>
+<tr>
+  <td>Fix released, moderate or low severity</td>
+  <td>within 90 days, usually the next release</td>
+</tr>
+</tbody>
+</table></div>
+<p>We keep you informed in the advisory, agree a disclosure date with you, and publish a GitHub
+Security Advisory (with a CVE where it applies) once a fix is out. Reporters are credited unless
+they would rather not be. If a target slips, we say so in the advisory and explain why.</p>
+<p>Vulnerabilities in a dependency should go to that project first; tell us too if Gluon is affected
+in a way that needs a change here. How dependency advisories are handled is described in
+<a href="dependencies.html">docs/dependencies.md</a>.</p>
+<h2 id="scope-notes">Scope notes</h2>
+<p>Gluon runs inside your SvelteKit app, so some things are up to the deployment: HTTPS, the reverse
+proxy's client address headers, the secrets you set, and who can reach <code>/admin</code> before the first
+administrator exists. <a href="deployment.html">docs/deployment.md</a> describes the secure setup; a report
+that Gluon makes that setup hard or its defaults unsafe is in scope.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../../SECURITY.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html" aria-current="page">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

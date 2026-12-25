@@ -1,0 +1,471 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Config reference | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="config-reference">Config reference</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#top-level">Top level</a></li><li><a href="#production-checks">Production checks</a></li><li><a href="#localization">localization</a></li><li><a href="#collections">Collections</a></li><li><a href="#globals">Globals</a></li><li><a href="#trash">Trash</a></li><li><a href="#access-control">Access control</a></li><li><a href="#hooks">Hooks</a></li><li><a href="#global-access-and-hooks">Global access and hooks</a></li></ul></details></nav>
+<p><code>cms.config.js</code> exports either a config object or a function <code>({ env }) =&gt; config</code>. Wrap it in
+<code>defineConfig</code> for editor hints; it returns its argument unchanged.</p>
+<p>Options marked <em>(later)</em> are reserved names: using them today is reported as an error so nothing
+is silently ignored.</p>
+<h2 id="top-level">Top level</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Type</th>
+  <th>Default</th>
+  <th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>db</code></td>
+  <td>adapter</td>
+  <td><strong>required</strong></td>
+  <td>Database adapter: <code>sqliteAdapter({...})</code> or <a href="postgres.html"><code>postgresAdapter({...})</code></a>.</td>
+</tr>
+<tr>
+  <td><code>secret</code></td>
+  <td>string</td>
+  <td>—</td>
+  <td>Signs sessions and tokens. <strong>Required in production</strong>: a fresh random value of at least 32 characters; placeholders, published example values and repetitive values are refused (see <a href="#production-checks">Production checks</a>). Read it from an env variable without the <code>PUBLIC_</code> prefix.</td>
+</tr>
+<tr>
+  <td><code>collections</code></td>
+  <td>array</td>
+  <td><code>[]</code></td>
+  <td>Collection configs (below).</td>
+</tr>
+<tr>
+  <td><code>globals</code></td>
+  <td>array</td>
+  <td><code>[]</code></td>
+  <td>Global configs (below).</td>
+</tr>
+<tr>
+  <td><code>localization</code></td>
+  <td>object</td>
+  <td>none</td>
+  <td>Locales (below). Without it, <code>localized</code> on fields is ignored.</td>
+</tr>
+<tr>
+  <td><code>maxDepth</code></td>
+  <td>integer</td>
+  <td><code>3</code></td>
+  <td>Highest <code>depth</code> any query may ask for.</td>
+</tr>
+<tr>
+  <td><code>defaultDepth</code></td>
+  <td>integer</td>
+  <td><code>1</code></td>
+  <td><code>depth</code> when a query does not say.</td>
+</tr>
+<tr>
+  <td><code>routes</code></td>
+  <td>object</td>
+  <td><code>{ admin: '/admin', api: '/api' }</code></td>
+  <td>Where the admin panel and REST API are mounted.</td>
+</tr>
+<tr>
+  <td><code>serverURL</code></td>
+  <td>string</td>
+  <td>—</td>
+  <td>Public URL of the site, used in password reset links. Without it, the URL of the request is used. In production it (or the <code>ORIGIN</code> environment variable) must be set and start with <code>https://</code>.</td>
+</tr>
+<tr>
+  <td><code>admin.user</code></td>
+  <td>string</td>
+  <td>first auth collection</td>
+  <td>The auth collection whose users may sign in to the admin panel.</td>
+</tr>
+<tr>
+  <td><code>admin.language</code></td>
+  <td><code>'en'</code> | <code>'ar'</code></td>
+  <td><code>'en'</code></td>
+  <td>The admin panel's interface language until an editor picks one. See <a href="localization.html#the-admin-panel-in-arabic">localization.md</a>.</td>
+</tr>
+<tr>
+  <td><code>email</code></td>
+  <td>object</td>
+  <td>none</td>
+  <td><code>{ send, from }</code>: how Gluon sends email. See <a href="auth.html#sending-email">auth.md</a>.</td>
+</tr>
+<tr>
+  <td><code>cors</code></td>
+  <td>string[]</td>
+  <td><code>[]</code></td>
+  <td>Origins allowed to call the REST API with API keys, e.g. <code>['https://app.example.com']</code>. In production, <code>http://</code> and <code>localhost</code> origins are refused.</td>
+</tr>
+<tr>
+  <td><code>rateLimit</code></td>
+  <td>object</td>
+  <td>see <a href="auth.html#rate-limits">auth.md</a></td>
+  <td>Limits on login and password reset, per IP address, network and account: <code>{ login, forgotPassword, resetPassword, store, perNetwork, perAccount, unknownAddress }</code>. <code>store</code> is <code>'memory'</code> (default), <code>'database'</code> (shared by every server; adds the <code>_gluon_rate_limits</code> table) or your own <code>{ hit(key, windowSeconds) }</code>.</td>
+</tr>
+<tr>
+  <td><code>trustedProxies</code></td>
+  <td>string[] | number</td>
+  <td>none</td>
+  <td>Proxies whose <code>X-Forwarded-For</code> Gluon believes when working out the visitor's address: addresses and CIDR ranges (<code>['10.0.0.0/8', '::1']</code>, or the names <code>loopback</code>, <code>private</code>, <code>linklocal</code>), or a number of proxy hops. Without it, SvelteKit's <code>getClientAddress()</code> is used. See <a href="deployment.html#behind-a-reverse-proxy">deployment.md</a>.</td>
+</tr>
+<tr>
+  <td><code>audit</code></td>
+  <td>boolean | object</td>
+  <td>on in production (console), off otherwise</td>
+  <td>The audit log: <code>{ enabled, sinks: ['console', { type: 'database', retentionDays }, fn], permissionFields, onError }</code>. See <a href="audit-log.html">audit-log.md</a>. The database sink adds the system collection <code>gluon-audit-log</code>.</td>
+</tr>
+<tr>
+  <td><code>rebuild</code></td>
+  <td>object</td>
+  <td>off</td>
+  <td>For prerendered (static) sites: after content changes, update the static pages inside the app (<code>inApp</code>, with <code>gluon start</code>) or request a new build (<code>url</code> or <code>trigger</code>), <code>{ inApp, url, trigger, delay, maxDelay, collections, globals, access, … }</code>. Off without <code>inApp: true</code>, a <code>url</code> or a <code>trigger</code>. Adds an <strong>Update site</strong> or <strong>Rebuild site</strong> button to the admin dashboard. See <a href="deployment.html#static-sites-rebuild-when-content-changes">deployment.md</a>.</td>
+</tr>
+<tr>
+  <td><code>scheduler</code></td>
+  <td>boolean | object</td>
+  <td><code>true</code></td>
+  <td>Who carries out <a href="drafts.html#scheduled-publishing">scheduled publishing</a>. <code>true</code>: this app looks every 30 seconds. <code>{ interval }</code>: another interval in milliseconds, a whole number of at least 1000. <code>false</code>: this process never does; run <a href="cli.html#scheduled-publishing"><code>gluon schedule:run</code></a> instead. No effect unless a collection or global has <code>versions.drafts.schedule</code>.</td>
+</tr>
+<tr>
+  <td><code>upload</code></td>
+  <td>object</td>
+  <td>local disk</td>
+  <td>Defaults for every upload collection: <code>{ storage, maxFileSize, maxPixels }</code>. <code>storage</code> is <code>localDiskStorage()</code>, <a href="media.html#s3-compatible-storage"><code>s3Storage()</code></a> from <code>@gluon-cms/storage-s3</code>, or <a href="media.html#writing-a-storage-adapter">your own adapter</a>. See <a href="media.html#site-wide-options">media.md</a>.</td>
+</tr>
+<tr>
+  <td><code>typescript</code></td>
+  <td>object</td>
+  <td><code>{ outputFile: 'src/lib/cms-types.d.ts', format: 'dts' }</code></td>
+  <td>Where <code>gluon generate:types</code> writes types, and in which format. See <a href="types.html">types.md</a>.</td>
+</tr>
+<tr>
+  <td><code>plugins</code></td>
+  <td>—</td>
+  <td>—</td>
+  <td><em>(later; see the <a href="roadmap.html#planned">roadmap</a>)</em></td>
+</tr>
+<tr>
+  <td><code>custom</code></td>
+  <td>any</td>
+  <td>—</td>
+  <td>Your own data. Gluon never reads it.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="production-checks">Production checks</h2>
+<p>When <code>NODE_ENV=production</code> (and the app is not being built), <code>createCMS</code> also refuses:</p>
+<ul>
+<li>a weak <code>secret</code>: under 32 characters, a value published in Gluon's examples or docs, a
+placeholder (<code>change-me</code>, <code>replace…</code>, <code>example</code>, <code>secret</code>…), repeated characters or patterns, runs
+like <code>abcdef</code>, or too little variety;</li>
+<li>the same value for two secrets (<code>secret</code> and <code>GLUON_SETUP_TOKEN</code>);</li>
+<li>a missing public address, or one that is not <code>https://</code> (<code>serverURL</code>, or <code>ORIGIN</code> in the
+environment). <code>GLUON_ALLOW_INSECURE_HTTP=true</code> allows <code>http://</code> for a local test of a production
+build, with a warning;</li>
+<li><code>push</code> on the database adapter, and <code>http://</code> or <code>localhost</code> origins in <code>cors</code>.</li>
+</ul>
+<p>Every problem is listed with how to fix it. The <code>gluon</code> CLI runs the same checks, without
+requiring a public address. See <a href="deployment.html#production-checks">deployment.md</a>.</p>
+<h2 id="localization"><code>localization</code></h2>
+<pre><code class="language-js">localization: {
+  locales: [{ code: 'en', label: 'English' }, { code: 'ar', label: 'العربية' }],
+  defaultLocale: 'en',  // default: the first locale
+  fallback: true        // default: empty values fall back to defaultLocale when reading
+}
+</code></pre>
+<ul>
+<li><code>locales</code> items are a code string (<code>'en'</code>) or <code>{ code, label, dir }</code>.</li>
+<li>Codes are language tags such as <code>en</code>, <code>ar</code>, <code>en-GB</code>. <code>all</code> is reserved.</li>
+<li><code>dir</code> defaults to <code>rtl</code> for Arabic, Hebrew, Persian, Urdu and other right-to-left languages,
+<code>ltr</code> otherwise.</li>
+<li>How URLs, <code>app.html</code> and the admin panel use locales: <a href="localization.html">localization.md</a>.</li>
+</ul>
+<h2 id="collections">Collections</h2>
+<pre><code class="language-js">{
+  slug: 'insights',                       // lowercase letters, digits, hyphens
+  labels: { singular: 'Insight', plural: 'Insights' },
+  fields: [ /* see fields.md */ ],
+  access: { read, create, update, delete },
+  hooks: { beforeValidate: [], beforeChange: [], afterChange: [], afterRead: [], beforeDelete: [], afterDelete: [], afterRestore: [] },
+  admin: { useAsTitle: 'title' },
+  defaultSort: '-createdAt',
+  upload: true,                           // a media collection: see media.md
+  trash: true,                            // delete can be undone: see Trash
+  custom: {}
+}
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>slug</code></td>
+  <td><strong>required</strong></td>
+  <td>Unique across collections and globals. Reserved: <code>globals</code>, <code>preview</code>, <code>access</code>, <code>admin</code>, <code>api</code>, and <code>search</code> when any collection has <a href="search.html"><code>search</code></a>. Becomes the table name (<code>site-settings</code> → <code>site_settings</code>).</td>
+</tr>
+<tr>
+  <td><code>labels</code></td>
+  <td>from the slug</td>
+  <td>Strings or <code>{ en, ar }</code> objects.</td>
+</tr>
+<tr>
+  <td><code>fields</code></td>
+  <td><strong>required</strong></td>
+  <td>At least one field.</td>
+</tr>
+<tr>
+  <td><code>access</code></td>
+  <td>logged-in users only</td>
+  <td>See <a href="#access-control">Access control</a>.</td>
+</tr>
+<tr>
+  <td><code>hooks</code></td>
+  <td>none</td>
+  <td>Each hook is a function or an array of functions. See <a href="#hooks">Hooks</a>.</td>
+</tr>
+<tr>
+  <td><code>admin.useAsTitle</code></td>
+  <td><code>title</code> if there is one, else <code>id</code></td>
+  <td>The field shown as the entry's name.</td>
+</tr>
+<tr>
+  <td><code>admin.*</code></td>
+  <td>—</td>
+  <td>List columns, search, navigation group and more: see <a href="admin.html#collection-options">admin.md</a>.</td>
+</tr>
+<tr>
+  <td><code>defaultSort</code></td>
+  <td><code>-createdAt</code></td>
+  <td>A field name; <code>-</code> for descending.</td>
+</tr>
+<tr>
+  <td><code>search</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code>, or <code>{ fields: [...] }</code>: visitors and editors can find its documents by their words. Needs a migration. See <a href="search.html">search.md</a>.</td>
+</tr>
+<tr>
+  <td><code>trash</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code>, or <code>{ retentionDays }</code>: delete moves documents to the trash, from where they can be restored. See <a href="#trash">Trash</a>. Not on auth collections.</td>
+</tr>
+<tr>
+  <td><code>rebuild</code></td>
+  <td><code>true</code></td>
+  <td><code>false</code>: changes here do not update a static site (see <code>rebuild</code> under <a href="#top-level">Top level</a>).</td>
+</tr>
+<tr>
+  <td><code>upload</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code> or an options object: accepted file types, resized versions, focal point, <a href="media.html#folders">folders</a>. See <a href="media.html">media.md</a>. Upload fields can only point at these collections.</td>
+</tr>
+<tr>
+  <td><code>auth</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code> or options: makes the collection's documents accounts. See <a href="auth.html">auth.md</a>.</td>
+</tr>
+<tr>
+  <td><code>versions</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code> (history), or <code>{ drafts: true \| { autosave, schedule }, maxPerDoc }</code>. See <a href="drafts.html">drafts.md</a>. <code>schedule: true</code> adds <a href="drafts.html#scheduled-publishing">scheduled publishing</a> and needs a migration. Not on auth or upload collections.</td>
+</tr>
+<tr>
+  <td><code>admin.livePreview</code></td>
+  <td>—</td>
+  <td><code>{ url: ({ data, locale }) =&gt; path, breakpoints }</code>: the live preview panel. See <a href="drafts.html#live-preview">drafts.md</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Every collection gets three system fields: <code>id</code> (a UUIDv7 string, sortable by creation time),
+<code>createdAt</code> and <code>updatedAt</code> (ISO 8601 strings). You cannot define fields with those names.
+Collections with <code>trash</code> also get <code>deletedAt</code>: when the document was moved to the trash, or <code>null</code>.</p>
+<p><code>rebuild: false</code> suits records that no public page shows, such as orders: each change would
+otherwise update the whole site. It only affects the default list, so a collection named in
+<code>rebuild.collections</code> still counts.</p>
+<h2 id="globals">Globals</h2>
+<pre><code class="language-js">{ slug: 'site-settings', label: 'Site settings', fields: [...], access: { read, update }, hooks: {...} }
+</code></pre>
+<p>A global is a single document. Before it is first saved, <code>findGlobal</code> returns the fields'
+default values with <code>id: null</code>.</p>
+<h2 id="trash">Trash</h2>
+<p>With <code>trash</code>, deleting a document can be undone. Delete moves it to the trash: it disappears from
+the site and from the panel's lists, keeps its versions, links and files, and can be restored as it
+was or deleted permanently.</p>
+<pre><code class="language-js">{ slug: 'pages', trash: true, fields: [...] }                        // kept until deleted permanently
+{ slug: 'posts', trash: { retentionDays: 30 }, fields: [...] }       // purged after 30 days
+</code></pre>
+<p><code>retentionDays</code> is a whole number, 0 or more. <code>trash: true</code> is the same as <code>retentionDays: 0</code>, which
+keeps documents until somebody deletes them permanently. <code>trash: false</code> is the default. Without <code>trash</code>, nothing changes: delete is
+permanent.</p>
+<ul>
+<li><strong>Migration.</strong> Turning it on adds a <code>deleted_at</code> column and an index, so production needs a
+migration: <code>gluon migrate:create add_trash</code>, then <code>gluon migrate</code>.</li>
+<li><strong>Not for auth collections.</strong> It is a config error there: deleting an account must end its access.</li>
+<li><strong>Field name.</strong> A field of your own called <code>deletedAt</code> is a config error in such a collection.</li>
+<li><strong>Access.</strong> Moving to the trash, restoring and permanent deletion all need <code>delete</code> access.
+Reading the trash needs <code>read</code> <strong>and</strong> <code>delete</code> (the filters of both apply) and, with drafts,
+<code>readVersions</code>.</li>
+<li><strong>Reads.</strong> <code>find</code>, <code>findByID</code> and <code>count</code> never return documents in the trash, unless asked with
+<code>trash: true</code>, which returns only those. Every other operation (update, publish, unpublish,
+versions, file serving, loading relationships, filtering through them) treats such a document as
+not existing.</li>
+<li><strong>Links</strong> to a document in the trash are kept and work again after a restore. Until then they read
+as a bare id, as links to documents the reader may not see do. Documents holding such a link can
+still be saved. Permanent deletion clears the links.</li>
+<li><strong>Unique values</strong> stay reserved while a document is in the trash, so a restore cannot fail. Using
+one gives: <em>This value is used by a document in the trash. Restore that document or delete it
+permanently first.</em> This includes slugs.</li>
+<li><strong>Files</strong> of upload collections are kept, but not served. Permanent deletion removes them.</li>
+<li><strong>Static sites.</strong> Moving to the trash and restoring change what the site shows, so both start a
+<a href="deployment.html#static-sites-rebuild-when-content-changes">rebuild</a>, as deleting does.</li>
+<li><strong>Personal data</strong> in a document stays in your database (and its files in storage) until the
+document is deleted permanently. Moving it to the trash does not answer a request to erase it.</li>
+<li><strong>Turning it off.</strong> Removing <code>trash</code> drops the <code>deleted_at</code> column, so any document still in the
+trash would become visible again, published ones on the public site. <strong>Empty the trash first</strong>,
+and restore only what should come back.</li>
+</ul>
+<h3 id="retention">Retention</h3>
+<p>With <code>retentionDays</code> above 0, documents that have been in the trash longer than that are deleted
+permanently. The running server does this by itself: shortly after it starts, then every hour, and
+after something is moved to the trash (at most once an hour). It never delays or fails a request.
+Where no server keeps running (serverless hosting, or a site that is only built), run it from a
+scheduled job:</p>
+<pre><code class="language-js">const deleted = await cms.purgeTrash(); // how many documents were permanently deleted
+</code></pre>
+<p>The purge is Gluon's own work: it needs no user, runs the delete hooks with <code>permanent: true</code>, and
+is recorded in the audit log as <code>content.delete</code> by <code>system</code>. A document that cannot be deleted (a
+hook throws, say) is logged and tried again next time.</p>
+<p>How to delete, restore and list from code is in the <a href="local-api.html#trash">Local API</a> and the
+<a href="rest-api.html#trash">REST API</a>; the panel is described in <a href="admin.html#trash">admin.md</a>.</p>
+<h2 id="access-control">Access control</h2>
+<p>Access functions receive <code>{ req, user, id, data }</code> and return:</p>
+<ul>
+<li><code>true</code> — allowed;</li>
+<li><code>false</code> — refused (<code>Forbidden</code>, or <code>NotFound</code> when reading one document);</li>
+<li>a <strong>where</strong> object (collections only) — allowed for matching documents only. For <code>read</code> it
+filters what is returned; for <code>update</code> and <code>delete</code> a non-matching document reports
+<code>NotFound</code>.</li>
+</ul>
+<pre><code class="language-js">access: {
+  read: ({ user }) =&gt; (user ? true : { status: { equals: 'published' } }),
+  update: ({ user }) =&gt; (user?.roles?.includes('admin') ? true : { author: { equals: user?.id } }),
+}
+</code></pre>
+<p>The default for every operation is &quot;any logged-in user&quot;. Content is never public unless the
+config says so.</p>
+<p>Collections and globals with <code>versions</code> also take <code>readVersions</code>: who may read drafts and the
+version history. Default: the same as <code>update</code>.
+Scheduling a publish or unpublish needs <code>update</code>; see
+<a href="drafts.html#access">scheduled publishing</a>.</p>
+<p>Fields can have their own <code>access: { read, create, update }</code>, which return <code>true</code> or <code>false</code>:</p>
+<ul>
+<li><code>read: false</code> removes the field from results and refuses filters and sorts on it.</li>
+<li><code>create</code> / <code>update: false</code> keeps the stored value; whatever the caller sent is ignored.</li>
+</ul>
+<p>Access is enforced in every Local API call. Pass <code>overrideAccess: true</code> to skip it, for trusted
+server code only.</p>
+<h2 id="hooks">Hooks</h2>
+<p>All hooks may be <code>async</code>. Each receives <code>req</code> (with <code>req.user</code>, <code>req.locale</code>, <code>req.context</code> and
+<code>req.cms</code>) and <code>collection</code> (or <code>global</code>).</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Hook</th>
+  <th>Also receives</th>
+  <th>Return</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>beforeValidate</code></td>
+  <td><code>data</code>, <code>originalDoc</code>, <code>operation</code></td>
+  <td>new <code>data</code>, or nothing to keep it</td>
+</tr>
+<tr>
+  <td><code>beforeChange</code></td>
+  <td><code>data</code> (validated), <code>originalDoc</code>, <code>operation</code></td>
+  <td>new <code>data</code>, or nothing</td>
+</tr>
+<tr>
+  <td><code>afterChange</code></td>
+  <td><code>doc</code>, <code>previousDoc</code>, <code>operation</code></td>
+  <td>ignored</td>
+</tr>
+<tr>
+  <td><code>afterRead</code></td>
+  <td><code>doc</code></td>
+  <td>new <code>doc</code>, or nothing</td>
+</tr>
+<tr>
+  <td><code>beforeDelete</code></td>
+  <td><code>id</code>, <code>doc</code>, <code>permanent</code></td>
+  <td>ignored</td>
+</tr>
+<tr>
+  <td><code>afterDelete</code></td>
+  <td><code>id</code>, <code>doc</code>, <code>permanent</code></td>
+  <td>ignored</td>
+</tr>
+<tr>
+  <td><code>afterRestore</code></td>
+  <td><code>id</code>, <code>doc</code></td>
+  <td>ignored</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>The delete hooks run both when a document is moved to the trash (<code>permanent: false</code>) and when it
+is deleted for good (<code>permanent: true</code>, always so in collections without <code>trash</code>). A hook that
+cleans up something elsewhere should usually check it.</li>
+<li><code>afterRestore</code> runs when a document is taken out of the <a href="#trash">trash</a>. (Restoring an old
+<em>version</em> is a different operation.)</li>
+<li>A <a href="drafts.html#scheduled-publishing">scheduled</a> publish or unpublish runs the same hooks as one done
+by hand, with <code>req.user</code> empty and outside any web request. If a hook throws, it is tried again later.</li>
+<li>On update, <code>data</code> is the whole document with the changes merged in.</li>
+<li>Everything up to and including the database write runs in one transaction. If a hook throws,
+nothing is saved. Throw <code>ValidationError([{ path, message }])</code> to report field errors.</li>
+<li>To call the Local API from inside a hook, pass <code>req</code> so the call joins the same transaction
+and shares <code>req.context</code>:</li>
+</ul>
+<pre><code class="language-js">afterChange: [async ({ doc, req }) =&gt; {
+  await req.cms.update({ collection: 'stats', id: 'x', data: { … }, req });
+}]
+</code></pre>
+<p><code>req.context</code> is a plain object shared by every hook in one operation, useful for flags such as
+&quot;skip the sync hook this time&quot;.</p>
+<h2 id="global-access-and-hooks">Global access and hooks</h2>
+<p>Globals take <code>access: { read, update }</code> returning <code>true</code> or <code>false</code> (no where objects), and the
+same hooks except the delete hooks and <code>afterRestore</code>.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../config.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html" aria-current="page">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

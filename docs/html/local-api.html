@@ -1,0 +1,436 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local API reference | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="local-api-reference">Local API reference</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#options-shared-by-every-call">Options shared by every call</a></li><li><a href="#collections">Collections</a></li><li><a href="#globals">Globals</a></li><li><a href="#refusing-to-overwrite-a-newer-change">Refusing to overwrite a newer change</a></li><li><a href="#transactions">Transactions</a></li><li><a href="#drafts-and-versions">Drafts and versions</a></li><li><a href="#scheduled-publishing">Scheduled publishing</a></li><li><a href="#where">where</a></li><li><a href="#sort">sort</a></li><li><a href="#depth">depth</a></li><li><a href="#errors">Errors</a></li><li><a href="#escape-hatch">Escape hatch</a></li></ul></details></nav>
+<p>The Local API reads and writes content directly from server code, with no HTTP request. The REST
+API and the admin panel call the same functions, so validation, access control and hooks behave
+identically everywhere.</p>
+<pre><code class="language-js">import { cms } from '#lib/server/cms.js';
+</code></pre>
+<p>In a <code>load</code> function or form action, <code>locals.cms</code> (set by <code>cms.handle</code>) is the same API acting as
+the signed-in user, so you do not pass <code>user</code> yourself:</p>
+<pre><code class="language-js">export async function load({ locals }) {
+  return await locals.cms.find({ collection: 'insights' });
+}
+</code></pre>
+<p><code>locals.cms</code> also reads in the language of the URL (<code>/ar/…</code> reads Arabic, see
+<a href="localization.html">localization.md</a>) and, while an editor has the live preview open, reads their
+drafts (<a href="drafts.html#live-preview">drafts.md</a>). An explicit <code>locale</code> or <code>draft</code> argument wins.</p>
+<p>Arguments and results are typed for your own collections after <code>gluon generate:types</code>: see
+<a href="types.html">types.md</a>.</p>
+<p>Sign-in functions (<code>login</code>, <code>logout</code>, <code>verifySession</code>, <code>forgotPassword</code>, <code>resetPassword</code>,
+<code>registerFirstUser</code>, API keys) are described in <a href="auth.html">auth.md</a>.</p>
+<h2 id="options-shared-by-every-call">Options shared by every call</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>user</code></td>
+  <td>The user to act as. Omitted or <code>null</code>: an anonymous visitor.</td>
+</tr>
+<tr>
+  <td><code>overrideAccess</code></td>
+  <td><code>true</code> skips collection and field access checks. Default <code>false</code>.</td>
+</tr>
+<tr>
+  <td><code>locale</code></td>
+  <td>A locale code, or <code>'all'</code> for reads. Default: the default locale.</td>
+</tr>
+<tr>
+  <td><code>fallbackLocale</code></td>
+  <td>A locale to fall back to for empty values, or <code>'none'</code>. Default: the default locale when <code>localization.fallback</code> is on.</td>
+</tr>
+<tr>
+  <td><code>depth</code></td>
+  <td>How many levels of relationships to load. Default <code>defaultDepth</code> (1), capped at <code>maxDepth</code> (3).</td>
+</tr>
+<tr>
+  <td><code>select</code></td>
+  <td>Which fields to return, e.g. <code>{ title: true, seo: { title: true } }</code>. <code>id</code> is always included.</td>
+</tr>
+<tr>
+  <td><code>req</code></td>
+  <td>Pass the <code>req</code> a hook received, to join its transaction, user and context.</td>
+</tr>
+<tr>
+  <td><code>context</code></td>
+  <td>An object shared with every hook in this call.</td>
+</tr>
+<tr>
+  <td><code>trash</code></td>
+  <td><code>find</code>, <code>findByID</code>, <code>count</code>: <code>true</code> reads only documents in the trash. <code>delete</code>: <code>true</code> deletes one permanently. Only on collections with <code>trash</code> (see <a href="#trash">Trash</a>); elsewhere it is a <code>GluonError</code> with status 400.</td>
+</tr>
+<tr>
+  <td><code>draft</code></td>
+  <td>Reads: <code>true</code> returns the latest drafts (needs <code>readVersions</code>, see <a href="drafts.html">drafts.md</a>). Writes: <code>true</code> saves without publishing. Only on collections and globals with <code>versions.drafts</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="collections">Collections</h2>
+<h3 id="find"><code>find</code></h3>
+<pre><code class="language-js">const result = await cms.find({
+  collection: 'insights',
+  where: { status: { equals: 'published' } },
+  sort: '-publishedAt',        // or ['-publishedAt', 'title']
+  limit: 10,                   // default 10; 0 = no limit
+  page: 1,
+  pagination: true,            // false: return every match, skip counting
+  depth: 1,
+  locale: 'ar'
+});
+// { docs, totalDocs, limit, page, totalPages, hasPrevPage, hasNextPage, prevPage, nextPage }
+</code></pre>
+<h3 id="findbyid"><code>findByID</code></h3>
+<pre><code class="language-js">const doc = await cms.findByID({ collection: 'insights', id });
+</code></pre>
+<p>Throws <code>NotFound</code> (status 404) if the document does not exist or the user may not read it.</p>
+<h3 id="count"><code>count</code></h3>
+<pre><code class="language-js">const { totalDocs } = await cms.count({ collection: 'insights', where });
+</code></pre>
+<h3 id="create"><code>create</code></h3>
+<pre><code class="language-js">const doc = await cms.create({ collection: 'insights', data: { title: 'Water', slug: 'water' }, user });
+</code></pre>
+<p>Unknown keys and system fields (<code>id</code>, <code>createdAt</code>, <code>updatedAt</code>) in <code>data</code> are ignored. Returns
+the saved document, read back with the caller's access and <code>depth</code>.</p>
+<p>For an upload collection, pass the file too (required when creating):
+<code>file: { data: Uint8Array | ArrayBuffer | Blob, name: 'bottle.jpg' }</code>, or a <code>File</code>/<code>Blob</code>. See
+<a href="media.html#uploading">media.md</a>.</p>
+<h3 id="update"><code>update</code></h3>
+<pre><code class="language-js">const doc = await cms.update({ collection: 'insights', id, data: { excerpt: '…' }, user, locale: 'ar' });
+</code></pre>
+<p>Only the fields you send change; groups are merged, arrays and blocks are replaced. Update by
+<code>where</code> is not in v1. On an upload collection, <code>file</code> replaces the stored file. With drafts on,
+an update without <code>draft: true</code> saves and publishes the language written.
+To refuse the update when someone else saved first, pass
+<a href="#refusing-to-overwrite-a-newer-change"><code>expectedUpdatedAt</code></a>. To change the password or email address
+of the <code>user</code> themselves, pass their <a href="auth.html#passwords"><code>currentPassword</code></a>.</p>
+<h3 id="delete"><code>delete</code></h3>
+<pre><code class="language-js">const doc = await cms.delete({ collection: 'insights', id, user });
+</code></pre>
+<p>Returns the deleted document. References to it from other documents are cleared in the same
+transaction. In a collection with <code>trash</code>, this moves the document to the <a href="#trash">trash</a> instead,
+and references to it are kept.</p>
+<p>Deleting a <a href="media.html#deleting-a-folder-deletes-its-files">media folder</a> deletes the files in it too, and
+needs <code>contents</code>, the totals of what is in it.</p>
+<h3 id="trash">Trash</h3>
+<p>For collections with <a href="config.html#trash"><code>trash</code></a>.</p>
+<pre><code class="language-js">await cms.delete({ collection: 'pages', id, user });               // move to the trash
+const { docs } = await cms.find({ collection: 'pages', trash: true, sort: '-deletedAt', user });
+await cms.findByID({ collection: 'pages', id, trash: true, user });
+await cms.count({ collection: 'pages', trash: true, user });
+await cms.restore({ collection: 'pages', id, user });              // back as it was
+await cms.delete({ collection: 'pages', id, trash: true, user });  // gone for good
+const deleted = await cms.purgeTrash();                            // for a scheduled job
+</code></pre>
+<ul>
+<li><code>restore</code> returns the document. What was published is live again, and <code>updatedAt</code> is as before:
+trashing and restoring do not change it.</li>
+<li><code>delete</code> with <code>trash: true</code> deletes a document permanently <strong>only if it is in the trash</strong>.
+Otherwise it throws <code>NotFound</code>, so a stale request cannot erase a document that somebody has just
+restored. There is no one-step permanent delete in a trash collection.</li>
+<li><code>restore</code>, a move to the trash and permanent deletion need <code>delete</code> access. Reads with
+<code>trash: true</code> need <code>read</code>, <code>delete</code> and, with drafts, <code>readVersions</code>; they always read the drafts.</li>
+<li><code>purgeTrash()</code> permanently deletes what has been in the trash longer than each collection's
+<code>retentionDays</code>, and returns how many documents that was.</li>
+<li>Inside a hook, <code>req.cms.restore({ collection, id, req })</code> works like the other calls.</li>
+</ul>
+<h3 id="search"><code>search</code></h3>
+<p>For collections with <a href="config.html#collections"><code>search</code></a>: documents with these words, best match first,
+in one list over several collections.</p>
+<pre><code class="language-js">const { docs, totalDocs } = await cms.search({ query: 'mineral water', collections: ['pages'], user });
+// each doc: { collection, id, title, titleParts, excerpt, score, doc }
+await cms.reindexSearch();   // { collections: { pages: 214 } }
+</code></pre>
+<p><code>collections</code>, <code>locale</code>, <code>fallbackLocale</code>, <code>draft</code>, <code>limit</code> (1 to 100), <code>page</code>, <code>depth</code> (default 0)
+and the access options are described in <a href="search.html#search-from-code">search.md</a>. <code>reindexSearch</code>
+takes <code>{ collections }</code> and is only needed after changes made
+<a href="search.html#migration-and-existing-content">outside Gluon</a>.</p>
+<h2 id="globals">Globals</h2>
+<pre><code class="language-js">const nav = await cms.findGlobal({ slug: 'navigation', locale: 'ar' });
+const saved = await cms.updateGlobal({ slug: 'navigation', data: { items: [...] }, user });
+</code></pre>
+<h2 id="refusing-to-overwrite-a-newer-change">Refusing to overwrite a newer change</h2>
+<p><code>update</code> and <code>updateGlobal</code> take <code>expectedUpdatedAt</code>: the <code>updatedAt</code> of the document as you read
+it. If it was saved again since, nothing is written and the call throws <code>Conflict</code>.</p>
+<pre><code class="language-js">import { Conflict } from 'gluon-cms';
+
+const doc = await cms.findByID({ collection: 'insights', id, user });
+// …later
+try {
+  await cms.update({ collection: 'insights', id, data: { excerpt }, expectedUpdatedAt: doc.updatedAt, user });
+} catch (e) {
+  if (!(e instanceof Conflict)) throw e;
+  // e.status is 409, e.code is 'conflict', e.updatedAt is the current value.
+  // Read the document again and decide what to do.
+}
+</code></pre>
+<p>A program that changes a value it has just read, such as adding to a list, can simply start again: read,
+change and save in a loop until no <code>Conflict</code> is thrown, with a limit on the attempts. The example
+site saves a customer's favorites this way, in <code>src/routes/favorites/+server.js</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th><code>expectedUpdatedAt</code></th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>left out</td>
+  <td>No check. The last save wins.</td>
+</tr>
+<tr>
+  <td>an ISO date string</td>
+  <td>The stored <code>updatedAt</code> must be the same moment, else <code>Conflict</code>.</td>
+</tr>
+<tr>
+  <td><code>null</code></td>
+  <td>Globals only: &quot;it had never been saved when I read it&quot;. <code>Conflict</code> if it exists now.</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>updatedAt</code> belongs to the whole document, so a save in another language also counts.</li>
+<li>With drafts, it is the <code>updatedAt</code> of the latest draft. Read with <code>draft: true</code> to get it. The
+published copy may carry an older one.</li>
+<li>A date for a global that has not been saved throws <code>Conflict</code> with <code>updatedAt: null</code>.</li>
+<li>The date needs a time and a zone (<code>Z</code> or an offset), as <code>updatedAt</code> has. Anything else, and <code>null</code> on
+a collection, is a <code>GluonError</code> with status 400.</li>
+<li>Every update stores a later <code>updatedAt</code> than the one before.</li>
+</ul>
+<p>Use <code>expectedUpdatedAt</code> for content that people or programs edit: access control, hooks,
+validation and versions all apply. Use <a href="#transactions"><code>cms.adapter.updateIf</code></a> for a small change
+of state, such as marking an order paid, where only certain fields matter and you want to skip all
+of those.</p>
+<h2 id="transactions">Transactions</h2>
+<p><code>cms.transaction</code> runs a function in one database transaction: if it throws, everything it wrote
+is rolled back. Pass the <code>req</code> it receives to every call inside it, so the call joins the
+transaction. Given <code>{ req }</code> from a hook or another transaction, it joins that one instead of
+starting its own.</p>
+<pre><code class="language-js">await cms.transaction(async ({ req }) =&gt; {
+  const order = await cms.create({ collection: 'orders', data, req });
+  await cms.update({ collection: 'products', id, data: { stock: 0 }, req });
+});
+</code></pre>
+<p>To change a row only if it is still as you last saw it, use <code>cms.adapter.updateIf</code>. It is one
+<code>UPDATE</code> statement. Of several simultaneous callers only one succeeds, <strong>if <code>values</code> changes a field
+that <code>expect</code> checks</strong>, as <code>state</code> does below. Otherwise the row still matches, and all of them succeed.</p>
+<p>It skips access control, hooks, validation, version history and rebuilds, and writes no audit entry.
+It also changes documents that are in the <a href="#trash">trash</a>.
+On a collection with drafts it changes only the main row, which is the draft: the published copy, which
+visitors see, stays as it was. It takes only unlocalized fields stored as columns (not <code>hasMany</code> or
+polymorphic relationships).</p>
+<pre><code class="language-js">const changed = await cms.adapter.updateIf({
+  entity: cms.model.collections.get('orders'),
+  id,
+  expect: { state: 'open' },   // null means empty
+  values: { state: 'paid' },
+  tx: req?.transaction
+}); // true if the row was changed
+</code></pre>
+<h2 id="drafts-and-versions">Drafts and versions</h2>
+<p>For collections and globals with <code>versions</code>. See <a href="drafts.html">drafts.md</a> for the full story.</p>
+<pre><code class="language-js">await cms.publish({ collection: 'pages', id, locale: 'ar', user });   // locale: 'all' for every language
+await cms.unpublish({ collection: 'pages', id, locale: 'ar', user });
+await cms.publish({ global: 'announcement', user });
+
+const { docs } = await cms.findVersions({ collection: 'pages', id, user, limit: 20, page: 1 });
+const v = await cms.findVersionByID({ collection: 'pages', id: versionId, user });
+await cms.restoreVersion({ collection: 'pages', id: versionId, user });
+await cms.findVersions({ global: 'announcement', user });
+</code></pre>
+<h2 id="scheduled-publishing">Scheduled publishing</h2>
+<p>For collections and globals with <code>versions.drafts.schedule</code>. See
+<a href="drafts.html#scheduled-publishing">drafts.md</a>.</p>
+<pre><code class="language-js">const { entries, problems } = await cms.schedule({ collection: 'pages', id, locale: 'ar', publishAt, unpublishAt, user });
+await cms.schedule({ global: 'announcement', locale: 'all', publishAt, user });
+const planned = await cms.findSchedule({ collection: 'pages', id, user });
+const { done, failed, retrying } = await cms.runSchedules();
+</code></pre>
+<ul>
+<li><code>publishAt</code> and <code>unpublishAt</code>: an ISO date with a time and a zone sets it, <code>null</code> cancels it,
+left out it stays as it is. Give at least one. <code>locale</code> is a code or <code>'all'</code>; without it, the
+default locale.</li>
+<li><code>schedule</code> returns <code>entries</code> and <code>problems</code>: what would stop the draft being published now, as
+<code>{ path, message, locale? }</code>. It is only filled when a publish date was given, and is empty if
+there is nothing. The dates are saved either way.</li>
+<li>A wrong date throws <code>ValidationError</code> with the path <code>publishAt</code> or <code>unpublishAt</code> and one of
+<code>Enter a date and time.</code>, <code>Choose a time in the future.</code> or <code>Must be after the publish date.</code>
+A collection or global without <code>schedule</code> is a <code>GluonError</code> with status 400.</li>
+<li><code>findSchedule</code> returns every language, by date (needs <code>readVersions</code>). Each entry is
+<code>{ locale, action, at, author, failedAt, errors }</code>: <code>action</code> is <code>'publish'</code> or <code>'unpublish'</code>,
+<code>locale</code> is <code>null</code> on a site without localization, <code>author</code> is <code>{ collection, id }</code> or <code>null</code>,
+and <code>failedAt</code> and <code>errors</code> are <code>null</code> unless it failed.</li>
+<li><code>runSchedules()</code> carries out what is due and returns the counts. The app calls it by itself
+unless <a href="config.html#top-level"><code>scheduler</code></a> is <code>false</code>, and the CLI has
+<a href="cli.html#scheduled-publishing"><code>gluon schedule:run</code></a>. It works as Gluon, not as a user.</li>
+</ul>
+<h2 id="where"><code>where</code></h2>
+<pre><code class="language-js">where: {
+  status: { equals: 'published' },
+  'seo.title': { exists: true },
+  'author.name': { like: 'sara' },         // through a single relationship
+  'layout.blockType': { equals: 'hero' },  // inside blocks/arrays
+  or: [
+    { featured: { equals: true } },
+    { 'minerals.calcium': { less_than: 10 } }
+  ]
+}
+</code></pre>
+<p>Keys at the same level are combined with AND. <code>and</code> and <code>or</code> take arrays of where objects.</p>
+<p><code>_search: { like: 'words' }</code> keeps the documents that contain every word, on collections with
+<a href="search.html#in-a-where"><code>search</code></a>. It does not rank.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Operator</th>
+  <th>Works on</th>
+  <th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>equals</code>, <code>not_equals</code></td>
+  <td>all scalars, relationships</td>
+  <td><code>not_equals</code> also matches empty values</td>
+</tr>
+<tr>
+  <td><code>in</code>, <code>not_in</code></td>
+  <td>all scalars, relationships</td>
+  <td>an array, or a comma-separated string</td>
+</tr>
+<tr>
+  <td><code>greater_than</code>, <code>greater_than_equal</code>, <code>less_than</code>, <code>less_than_equal</code></td>
+  <td>number, date, text</td>
+  <td></td>
+</tr>
+<tr>
+  <td><code>like</code></td>
+  <td>text, textarea, email, single select</td>
+  <td>case-insensitive, matches anywhere; <code>%</code> and <code>_</code> are literal</td>
+</tr>
+<tr>
+  <td><code>contains</code></td>
+  <td>text fields; <code>hasMany</code> select and relationships</td>
+  <td>on text, same as <code>like</code>; on a list, the list holds the value</td>
+</tr>
+<tr>
+  <td><code>exists</code></td>
+  <td>all</td>
+  <td><code>true</code> or <code>false</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Values from query strings (<code>&quot;5&quot;</code>, <code>&quot;true&quot;</code>) are converted to the field's type.</li>
+<li>Localized fields are matched in the call's <code>locale</code>.</li>
+<li>A path through a relationship (<code>author.name</code>) also applies the read access of the related
+collection.</li>
+<li>Filtering on a field the user may not read, a <code>hidden</code> field, rich text, or a list nested
+inside an array or block is refused with a <code>QueryError</code> (status 400).</li>
+</ul>
+<h2 id="sort"><code>sort</code></h2>
+<p>A field name, <code>-name</code> for descending, or an array of them. You can sort on fields stored as
+columns: scalars at the top level or in groups, including localized fields (sorted in the call's
+locale). Ties are broken by <code>id</code>, so results are stable across pages. Empty values sort last.</p>
+<h2 id="depth"><code>depth</code></h2>
+<ul>
+<li><code>depth: 0</code> returns relationship ids.</li>
+<li><code>depth: 1</code> replaces each id with the related document, whose own relationships are ids.</li>
+<li><code>depth: 2</code> goes one level further, and so on, up to <code>maxDepth</code>.</li>
+</ul>
+<p>Populated documents go through the related collection's read access (and field access) for the
+same user. If the user may not read a related document, the id stays in its place.</p>
+<h2 id="errors">Errors</h2>
+<p>All errors extend <code>GluonError</code> and carry a <code>status</code>:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Error</th>
+  <th>Status</th>
+  <th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>ValidationError</code></td>
+  <td>400</td>
+  <td><code>errors: [{ path, message }]</code>, one entry per invalid field</td>
+</tr>
+<tr>
+  <td><code>QueryError</code></td>
+  <td>400</td>
+  <td>invalid <code>where</code>, <code>sort</code> or locale</td>
+</tr>
+<tr>
+  <td><code>Unauthorized</code></td>
+  <td>401</td>
+  <td>sign-in failed, or an action needs a signed-in user</td>
+</tr>
+<tr>
+  <td><code>Forbidden</code></td>
+  <td>403</td>
+  <td>access refused</td>
+</tr>
+<tr>
+  <td><code>NotFound</code></td>
+  <td>404</td>
+  <td>no such document, or not readable</td>
+</tr>
+<tr>
+  <td><code>Conflict</code></td>
+  <td>409</td>
+  <td><code>expectedUpdatedAt</code> did not match; <code>code</code> is <code>'conflict'</code>, <code>updatedAt</code> is the current value</td>
+</tr>
+<tr>
+  <td><code>ConfigError</code></td>
+  <td>—</td>
+  <td>invalid config at startup; <code>problems</code> lists every one</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-js">import { ValidationError } from 'gluon-cms';
+try {
+  await cms.create({ ... });
+} catch (e) {
+  if (e instanceof ValidationError) console.log(e.errors);
+}
+</code></pre>
+<h2 id="escape-hatch">Escape hatch</h2>
+<p><code>cms.db</code> is the Drizzle database for queries the Local API cannot express. It bypasses
+validation, access control and hooks, and its table layout may change between versions.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../local-api.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html" aria-current="page">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

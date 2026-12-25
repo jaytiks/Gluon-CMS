@@ -1,0 +1,137 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dependencies and security updates | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="dependencies-and-security-updates">Dependencies and security updates</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#tools">Tools</a></li><li><a href="#cadence">Cadence</a></li><li><a href="#review">Review</a></li><li><a href="#handling-an-advisory">Handling an advisory</a></li><li><a href="#lockfile-rules">Lockfile rules</a></li><li><a href="#current-overrides">Current overrides</a></li></ul></details></nav>
+<p>How this repository keeps its dependencies current. Reporting a vulnerability in Gluon itself is
+covered by <a href="security.html">SECURITY.md</a>.</p>
+<h2 id="tools">Tools</h2>
+<p>Nothing runs by itself: the repository has no CI workflow and no Dependabot configuration.</p>
+<ul>
+<li><strong><code>pnpm outdated -r</code></strong> lists newer versions.</li>
+<li><strong><code>pnpm audit</code></strong> checks the lockfile against the npm advisory database. Treat a <strong>high or critical</strong>
+advisory as a failure, in production dependencies (<code>pnpm audit --prod</code>) or in any other.</li>
+</ul>
+<p>The repository settings should have <strong>Dependabot alerts</strong>, <strong>Dependabot security updates</strong> and
+<strong>Private vulnerability reporting</strong> turned on (Settings → Code security). They need no file in the
+repository, and tell you about advisories between checks.</p>
+<h2 id="cadence">Cadence</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>What</th>
+  <th>When</th>
+  <th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Security fixes</td>
+  <td>as soon as an advisory is published</td>
+  <td>one change per advisory</td>
+</tr>
+<tr>
+  <td>Minor and patch updates</td>
+  <td>weekly</td>
+  <td>one change for all of them</td>
+</tr>
+<tr>
+  <td>Major updates</td>
+  <td>weekly</td>
+  <td>one change each; read the changelog</td>
+</tr>
+</tbody>
+</table></div>
+<p>Let a new version wait a few days first (3, or 7 for a major), so a compromised release is usually
+unpublished before it reaches us. Security updates skip the wait.</p>
+<h2 id="review">Review</h2>
+<p>A maintainer reviews every update. <code>pnpm test</code>, <code>pnpm typecheck</code> and <code>pnpm test:e2e</code> must pass, and the
+unit tests on Postgres too (see the <a href="workspace.html#development">README</a>). For each update:</p>
+<ul>
+<li>read the release notes, especially for anything that touches auth, sessions, uploads (<code>sharp</code>),
+rich text (<code>@tiptap/*</code>), SQL (<code>drizzle-orm</code>, <code>drizzle-kit</code>, <code>pg</code>, <code>@libsql/client</code>) or the build;</li>
+<li>check the lockfile diff for packages that were not expected to change, new install scripts, or a
+package that changed owner;</li>
+<li>for <code>drizzle-kit</code> and <code>drizzle-orm</code>, also run <code>gluon migrate:create</code> on a project for both SQLite
+and Postgres, since migration SQL comes from drizzle-kit.</li>
+</ul>
+<h2 id="handling-an-advisory">Handling an advisory</h2>
+<ol>
+<li><strong>Triage within 3 business days</strong>: is the vulnerable code reachable from Gluon's runtime, its CLI,
+or only from development tools? Note the answer in the PR or issue.</li>
+<li><strong>Fix</strong> by upgrading the direct dependency that pulls the package in. If no fixed version of it
+exists yet, add a pnpm override under <code>overrides:</code> in <code>pnpm-workspace.yaml</code>, scoped to that one
+path (<code>parent&gt;package</code>), with a comment naming the advisory. Remove the override once upstream
+ships a fix.</li>
+<li><strong>Targets</strong>: critical and high within 14 days, moderate within 90 days or the next release,
+low at the next routine update.</li>
+<li><strong>Cannot fix yet?</strong> If the advisory does not apply (for example a development server Gluon never
+starts), record why in the issue and keep tracking it. <code>pnpm audit</code> has no ignore list here on
+purpose: a high advisory that truly does not apply goes into pnpm's <code>auditConfig.ignoreGhsas</code>
+setting, with the reason and a review date in the PR that adds it.</li>
+<li>If a released Gluon version is affected, publish a GitHub Security Advisory (see SECURITY.md).</li>
+</ol>
+<p>Overrides apply inside this repository only. Projects that install Gluon's packages from npm
+resolve dependencies themselves, so a fix that matters to them has to come from a dependency
+upgrade in a Gluon release. New sites are an exception: <code>create-gluon-cms</code> writes the esbuild override
+below into them, so change it in <code>packages/create-gluon-cms/src/create.js</code> too. The versions a new site
+starts with are that package's <code>devDependencies</code>.</p>
+<h2 id="lockfile-rules">Lockfile rules</h2>
+<ul>
+<li><code>pnpm-lock.yaml</code> is committed. <code>pnpm install --frozen-lockfile</code> fails when it does not match the
+<code>package.json</code> files.</li>
+<li>Use the pnpm version in the root <code>package.json</code> (<code>packageManager</code>); a different major rewrites the
+whole lockfile.</li>
+<li>Change the lockfile only through pnpm (<code>pnpm install</code>, <code>pnpm update</code>, <code>pnpm add</code>), never by hand,
+and commit it together with the <code>package.json</code> change that caused it.</li>
+<li>Runtime dependencies of the published packages are pinned to exact versions; development tools
+may use ranges. The lockfile pins everything either way.</li>
+<li>Packages may run install scripts only if listed in <code>onlyBuiltDependencies</code> in
+<code>pnpm-workspace.yaml</code>. Adding one needs a reason in the PR.</li>
+</ul>
+<h2 id="current-overrides">Current overrides</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Override</th>
+  <th>Why</th>
+  <th>Remove when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>@esbuild-kit/core-utils&gt;esbuild: 0.25.12</code></td>
+  <td><a href="https://github.com/advisories/GHSA-67mh-4wv8-2f99">GHSA-67mh-4wv8-2f99</a>: drizzle-kit 0.31 pulls esbuild 0.18 through <code>@esbuild-kit/*</code>. Gluon never starts esbuild's development server; this keeps <code>pnpm audit</code> clean.</td>
+  <td>a stable drizzle-kit drops <code>@esbuild-kit</code> (1.0 is in release candidates)</td>
+</tr>
+</tbody>
+</table></div>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../dependencies.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html" aria-current="page">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

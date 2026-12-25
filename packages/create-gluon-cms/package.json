@@ -1,0 +1,40 @@
+{
+  "name": "create-gluon-cms",
+  "version": "0.1.0",
+  "description": "Create a SvelteKit site with Gluon CMS: npm create gluon-cms",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaytiks/Gluon-CMS.git",
+    "directory": "packages/create-gluon-cms"
+  },
+  "homepage": "https://github.com/jaytiks/Gluon-CMS/tree/main/packages/create-gluon-cms#readme",
+  "bugs": "https://github.com/jaytiks/Gluon-CMS/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "create-gluon-cms": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "template"
+  ],
+  "devDependencies": {
+    "@gluon-cms/db-postgres": "workspace:^",
+    "@gluon-cms/db-sqlite": "workspace:^",
+    "@sveltejs/adapter-node": "^6.0.7",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "gluon-cms": "workspace:^",
+    "sharp": "0.35.6",
+    "svelte": "^5.61.1",
+    "svelte-check": "4.8.1",
+    "typescript": "^6.0.0",
+    "vite": "^8.4.4"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

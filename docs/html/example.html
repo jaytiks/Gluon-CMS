@@ -1,0 +1,319 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gluon Springs: the example site | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="gluon-springs-the-example-site">Gluon Springs: the example site</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#where-to-see-each-cms-feature">Where to see each CMS feature</a></li><li><a href="#try-the-editing-features">Try the editing features</a></li><li><a href="#where-things-are">Where things are</a></li><li><a href="#donations">Donations</a></li><li><a href="#building-and-testing">Building and testing</a></li></ul></details></nav>
+<p>The website of an invented mineral water company, in English and Arabic, built with Gluon CMS. The
+company and its products are made up; the pictures and lab reports are drawn by the seed script.</p>
+<pre><code class="language-bash">pnpm install
+cd apps/example
+pnpm seed   # fills an empty database; prints the development account
+pnpm dev    # the site at http://localhost:5173, the admin at /admin
+</code></pre>
+<h2 id="where-to-see-each-cms-feature">Where to see each CMS feature</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Feature</th>
+  <th>On the site</th>
+  <th>In the admin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Pages built from sections</td>
+  <td>Every page; the home page uses the most</td>
+  <td>Pages → Content</td>
+</tr>
+<tr>
+  <td>Tabs, groups and collapsible fields</td>
+  <td></td>
+  <td>Products: Description, Analysis, Bottles</td>
+</tr>
+<tr>
+  <td>Rich text with pictures, quotes, lists and links to entries</td>
+  <td><code>/insights/the-long-way-down</code></td>
+  <td>Insights → Article</td>
+</tr>
+<tr>
+  <td>Pictures with cropped sizes and a focal point</td>
+  <td>Product cards, article covers</td>
+  <td>Media</td>
+</tr>
+<tr>
+  <td>Several pictures in one field</td>
+  <td>Gallery on <code>/visit</code></td>
+  <td>Pages → Visit us</td>
+</tr>
+<tr>
+  <td>PDF files</td>
+  <td>Lab report on each product</td>
+  <td>Products → Analysis</td>
+</tr>
+<tr>
+  <td>Relationships with a filtered list</td>
+  <td>&quot;Read next&quot;, the featured waters</td>
+  <td>Insights → Read next</td>
+</tr>
+<tr>
+  <td>Hooks</td>
+  <td>Reading time on articles</td>
+  <td>Insights: worked out on save</td>
+</tr>
+<tr>
+  <td>Fields only staff can read</td>
+  <td>Not shown, and left out of the public API</td>
+  <td>Products → Internal notes</td>
+</tr>
+<tr>
+  <td>Two languages, published separately</td>
+  <td><code>/</code> and <code>/ar</code></td>
+  <td>Content language</td>
+</tr>
+<tr>
+  <td>Drafts, versions, live preview</td>
+  <td><code>/preview/...</code> for signed-in editors</td>
+  <td>Pages and Insights</td>
+</tr>
+<tr>
+  <td>Globals</td>
+  <td>Menu, footer, notice bar, opening hours</td>
+  <td>Navigation, Footer, Site settings</td>
+</tr>
+<tr>
+  <td>Links chosen from a list</td>
+  <td>Menu and footer</td>
+  <td>Navigation, Footer</td>
+</tr>
+<tr>
+  <td>Forms stored in the CMS</td>
+  <td><code>/contact</code></td>
+  <td>Contact messages</td>
+</tr>
+<tr>
+  <td>Payments</td>
+  <td><code>/donate</code>, <code>/ar/donate</code></td>
+  <td>Payments: read only, for administrators</td>
+</tr>
+<tr>
+  <td>Customer accounts, separate from staff</td>
+  <td><code>/login</code>, <code>/account</code>, favorites</td>
+  <td>Customers</td>
+</tr>
+<tr>
+  <td>Roles</td>
+  <td></td>
+  <td>Users: admin and editor</td>
+</tr>
+<tr>
+  <td>Two-factor sign-in</td>
+  <td></td>
+  <td>Your account → two-factor (<a href="auth.html#two-factor-authentication">docs</a>)</td>
+</tr>
+<tr>
+  <td>Update site button</td>
+  <td>Built pages are updated</td>
+  <td>Dashboard, in production</td>
+</tr>
+<tr>
+  <td>Audit log</td>
+  <td></td>
+  <td>On in production, written to the console; <a href="audit-log.html">docs</a> show how to keep it in the admin</td>
+</tr>
+<tr>
+  <td>Search, Arabic included</td>
+  <td><code>/search</code>, <code>/ar/search</code>, <code>/api/search?q=deep</code></td>
+  <td>The search box on every page (press <code>/</code>)</td>
+</tr>
+<tr>
+  <td>Edit conflicts</td>
+  <td>Favorites pressed on two devices are all kept</td>
+  <td>Open one product in two tabs and save both</td>
+</tr>
+<tr>
+  <td>Trash</td>
+  <td>An entry in the trash is off the site</td>
+  <td>Insights → Trash: &quot;A seventh water?&quot;</td>
+</tr>
+<tr>
+  <td>Scheduled publishing</td>
+  <td>&quot;An evening at the spring house&quot; appears a week after the seed</td>
+  <td>Insights → An evening at the spring house → Schedule</td>
+</tr>
+<tr>
+  <td>Files in an S3-compatible bucket</td>
+  <td>Pictures and reports keep their addresses</td>
+  <td>Set <code>S3_BUCKET</code> and the other <code>S3_</code> variables</td>
+</tr>
+<tr>
+  <td>REST API</td>
+  <td><code>/api/products</code></td>
+  <td></td>
+</tr>
+</tbody>
+</table></div>
+<p>&quot;A day at the spring&quot; is published in English only; its Arabic version is an unfinished draft. Finish
+and publish it in the admin to see it appear at <code>/ar/insights/a-day-at-the-spring</code>.</p>
+<h2 id="try-the-editing-features">Try the editing features</h2>
+<p>After <code>pnpm seed</code> and <code>pnpm dev</code>, sign in at <code>/admin</code>:</p>
+<ul>
+<li><strong>Edit conflicts.</strong> Open the same product in two tabs. Change the summary in one and <em>Goes well with</em>
+in the other, and save both. The second save lists what changed and keeps both when you choose <strong>Save
+my changes</strong>. It needs no setting. In code, <code>src/routes/favorites/+server.js</code> does the same with
+<code>expectedUpdatedAt</code>. <a href="admin.html#when-two-people-edit-the-same-entry">Docs</a></li>
+<li><strong>Trash.</strong> Deleting a page, insight, product, author, file or contact message moves it to the trash.
+Restore it from the <strong>Trash</strong> link above the list. What nobody restores is deleted for good after 30 days.
+Only administrators can delete, except media, which editors can too.
+Staff and customer accounts have no trash. <a href="config.html#trash">Docs</a></li>
+<li><strong>Folders.</strong> In <strong>Media</strong>, choose <strong>New folder</strong>, then tick some files and choose <strong>Move to…</strong>. Deleting a
+folder also deletes the files in it: they go to the trash. <a href="admin.html#media-folders">Docs</a></li>
+<li><strong>Scheduled publishing.</strong> Under <strong>Schedule</strong> on a page or insight, choose when it goes on the site and
+when it is taken off, for one language or both. The site looks for due dates every 30 seconds, and
+<code>gluon start</code> then updates the built pages. <a href="drafts.html#scheduled-publishing">Docs</a></li>
+<li><strong>Search.</strong> The box at the top finds pages, insights, products and media, drafts included. Visitors
+only find what is published. Try <code>اول الثلج</code> without its hamza at <code>/ar/search</code>. The internal notes of a
+product are never found: Gluon does not index fields that not everybody may read.
+<a href="search.html">Docs</a></li>
+<li><strong>Files in a bucket.</strong> Uploads are kept on disk unless <code>S3_BUCKET</code> is set. Check the settings with
+<code>pnpm gluon uploads:check</code>, then copy the files you have with <code>pnpm gluon uploads:import .data/uploads</code>.
+<a href="media.html#s3-compatible-storage">Docs</a></li>
+</ul>
+<h3 id="upgrading-an-earlier-copy-of-this-example">Upgrading an earlier copy of this example</h3>
+<p>The <code>schedule_trash_search</code> migration adds tables and columns and removes nothing. <code>pnpm dev</code> updates a
+development database by itself; restart it after pulling. In production the migration runs when the
+site starts, and the entries you have are indexed for search in the background. The two entries that
+show scheduling and the trash come from the seed, so a database that already has content does not get them.</p>
+<p>The <code>media_folders</code> migration adds a table and a column. The files you have start at the top level.</p>
+<h2 id="where-things-are">Where things are</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Where</th>
+  <th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>cms.config.js</code></td>
+  <td>Collections, globals, sections, roles, hooks, and choosing SQLite or Postgres from <code>DATABASE_URL</code></td>
+</tr>
+<tr>
+  <td><code>src/routes/(site)/[[lang=lang]]/</code></td>
+  <td>Pages in two languages with one set of routes</td>
+</tr>
+<tr>
+  <td><code>src/lib/blocks/</code></td>
+  <td>One component for each section editors can use</td>
+</tr>
+<tr>
+  <td><code>src/lib/site.css</code></td>
+  <td>Colours, type and shared styles; each water has its own colour, chosen on the product</td>
+</tr>
+<tr>
+  <td><code>src/lib/ProductList.svelte</code></td>
+  <td>Filtering and sorting by mineral in the browser, with a server-rendered fallback (<code>products/filter/</code>) when JavaScript is off</td>
+</tr>
+<tr>
+  <td><code>preview/[...path]/</code></td>
+  <td>Live preview of pages that are prerendered</td>
+</tr>
+<tr>
+  <td><code>src/lib/server/limits.js</code></td>
+  <td>Rate limits for the contact form, sign-up and search</td>
+</tr>
+<tr>
+  <td><code>src/lib/server/payments.js</code></td>
+  <td>Connecting the payments to the CMS, and closing both</td>
+</tr>
+<tr>
+  <td><code>src/routes/(site)/[[lang=lang]]/donate/</code></td>
+  <td>The donation form, and the page donors come back to</td>
+</tr>
+<tr>
+  <td><code>src/routes/payments/</code></td>
+  <td>The webhook address for gateways, and the test gateway's payment page</td>
+</tr>
+<tr>
+  <td><code>src/lib/server/content.js</code></td>
+  <td>Loading an entry, and finding out which languages it is published in</td>
+</tr>
+<tr>
+  <td><code>src/lib/server/search.js</code></td>
+  <td>Site search with <code>locals.cms.search</code>: published waters, articles and pages</td>
+</tr>
+<tr>
+  <td><code>src/routes/favorites/+server.js</code></td>
+  <td>A customer's favorites, saved with <code>expectedUpdatedAt</code> so that none is lost</td>
+</tr>
+<tr>
+  <td><code>src/lib/Seo.svelte</code></td>
+  <td>Titles, sharing pictures, canonical and <code>hreflang</code> links only for published languages</td>
+</tr>
+<tr>
+  <td><code>scripts/seed.js</code>, <code>scripts/seed/</code></td>
+  <td>The content, pictures and PDF reports, added with the Local API</td>
+</tr>
+<tr>
+  <td><code>migrations/</code></td>
+  <td>Migrations for each kind of database</td>
+</tr>
+<tr>
+  <td><code>src/lib/cms-types.d.ts</code></td>
+  <td>Types made by <code>pnpm types</code>, checked by <code>pnpm check</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="donations">Donations</h2>
+<p><code>/donate</code> works at once, with a <strong>test gateway</strong> that takes no money. Its page lets you pay, fail or
+cancel. No menu leads to the form: add a custom link to <code>/donate</code> under Navigation if you want one. The
+example has no <code>config.email</code>, so receipts stay queued.</p>
+<p><strong>On a live site, set <code>NODE_ENV=production</code></strong>, <code>STRIPE_SECRET_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code>. With
+<code>NODE_ENV=production</code> the site refuses to start with a test gateway, also beside a real one. Without it, a site
+that has no Stripe key serves the test gateway to the public: donors are thanked, and no money is taken. To try
+a production build on your own machine, set <code>GLUON_ALLOW_TEST_PAYMENTS=true</code>.</p>
+<p>If you don't want donations,
+remove <code>payments</code> from <code>cms.config.js</code> and <code>hooks.server.js</code>, and the routes and files listed above.
+Read <a href="payments.html">docs/payments.md</a> before you take money.</p>
+<h2 id="building-and-testing">Building and testing</h2>
+<p>The public pages are prerendered, so build the site <strong>after</strong> seeding, with <code>ORIGIN</code> and <code>DATABASE_URL</code>
+set. Start it with <code>pnpm start</code> (<code>gluon start</code>): changes to built pages, menus and lists appear within
+seconds. <code>pnpm start</code> reads no <code>.env</code> file, so set the variables in the environment.</p>
+<p>On Windows, <code>vite build</code> can stop without a message, with exit code 3221225477. If it does, set
+<code>RAYON_NUM_THREADS=1</code> and <code>TOKIO_WORKER_THREADS=1</code> and build again.</p>
+<p>To deploy a site like this one, see <a href="deployment.html">docs/deployment.md</a>. Settings are
+listed in <code>.env.example</code>. <code>pnpm dev</code> and <code>pnpm seed</code> read them from <code>.env</code>; restart <code>pnpm dev</code> after
+changing it.</p>
+<p>The <code>sample_site</code> migration removes the articles' old author name field, along with its contents:
+authors are now entries of their own. If you deployed an earlier version of this example, note the
+names first and choose the authors again afterwards.</p>
+<p><code>pnpm test:e2e</code> builds the site and tests it in production mode. <code>E2E_DATABASE_URL</code> runs the tests on
+an empty Postgres database, and <code>E2E_RUNTIME=bun</code> runs the built server on Bun.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../../apps/example/README.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html" aria-current="page">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

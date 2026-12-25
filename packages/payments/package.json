@@ -1,0 +1,56 @@
+{
+  "name": "@gluon-cms/payments",
+  "version": "0.1.0",
+  "description": "One-time payments for Gluon CMS, through any payment gateway.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaytiks/Gluon-CMS.git",
+    "directory": "packages/payments"
+  },
+  "homepage": "https://github.com/jaytiks/Gluon-CMS/tree/main/packages/payments#readme",
+  "bugs": "https://github.com/jaytiks/Gluon-CMS/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./stripe": "./src/gateways/stripe.js",
+    "./testing": "./src/testing.js"
+  },
+  "bin": {
+    "gluon-payments": "./src/cli.js"
+  },
+  "files": [
+    "src",
+    "types"
+  ],
+  "peerDependencies": {
+    "gluon-cms": "workspace:^"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./types/index.d.ts",
+        "default": "./src/index.js"
+      },
+      "./stripe": {
+        "types": "./types/gateways/stripe.d.ts",
+        "default": "./src/gateways/stripe.js"
+      },
+      "./testing": {
+        "types": "./types/testing.d.ts",
+        "default": "./src/testing.js"
+      }
+    }
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "gluon-cms": "workspace:*",
+    "typescript": "5.9.3"
+  }
+}

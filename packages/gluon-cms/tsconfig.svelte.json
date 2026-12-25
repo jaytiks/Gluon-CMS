@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "types": ["svelte", "@sveltejs/kit"],
+    "paths": {
+      "$app/*": ["./node_modules/@sveltejs/kit/src/runtime/app/*/public.d.ts"]
+    }
+  },
+  "include": ["src/ui/**/*.svelte", "src/ui/**/*.js", "src/components/**/*.svelte", "src/components/**/*.js", "src/admin/shared/**/*.js"]
+}

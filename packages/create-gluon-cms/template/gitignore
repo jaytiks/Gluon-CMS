@@ -1,0 +1,8 @@
+.data/
+.env
+.env.*
+!.env.example
+build/
+.svelte-kit/
+node_modules/
+*.gluonbak

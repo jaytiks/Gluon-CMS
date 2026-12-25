@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "packages/*/src/**/*.js"
+  ],
+  "exclude": [
+    "packages/gluon-cms/src/ui/**",
+    "packages/gluon-cms/src/components/**"
+  ]
+}

@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Postgres | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="postgres">Postgres</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#options">Options</a></li><li><a href="#without-a-server-pglite">Without a server: PGlite</a></li><li><a href="#how-content-is-stored">How content is stored</a></li><li><a href="#migrations">Migrations</a></li></ul></details></nav>
+<p>Gluon runs the same on SQLite and Postgres: the config, the Local API, the REST API and the admin
+panel do not change. The unit test suite runs on both.</p>
+<pre><code class="language-bash">npm install @gluon-cms/db-postgres
+</code></pre>
+<pre><code class="language-js">// cms.config.js
+import { postgresAdapter } from '@gluon-cms/db-postgres';
+
+export default defineConfig(({ env }) =&gt; ({
+  db: postgresAdapter({ url: env.DATABASE_URL, push: env.NODE_ENV !== 'production' }),
+  // …
+}));
+</code></pre>
+<h2 id="options">Options</h2>
+<p>Give exactly one of <code>url</code>, <code>pool</code> and <code>pglite</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>url</code></td>
+  <td>—</td>
+  <td><code>postgres://user:password@host:5432/database</code>. Contains a password: read it from an env variable without the <code>PUBLIC_</code> prefix.</td>
+</tr>
+<tr>
+  <td><code>pool</code></td>
+  <td>—</td>
+  <td>A <code>pg</code> Pool you made yourself, for example with special TLS settings.</td>
+</tr>
+<tr>
+  <td><code>pglite</code></td>
+  <td>—</td>
+  <td>Run <a href="#without-a-server-pglite">PGlite</a> instead of a server.</td>
+</tr>
+<tr>
+  <td><code>schema</code></td>
+  <td>the connection's, normally <code>public</code></td>
+  <td>A Postgres schema to keep Gluon's tables in. Made if it does not exist. Lower-case letters, digits and <code>_</code>.</td>
+</tr>
+<tr>
+  <td><code>max</code></td>
+  <td><code>10</code></td>
+  <td>Most connections in the pool. Count them per app server against the server's limit.</td>
+</tr>
+<tr>
+  <td><code>push</code></td>
+  <td>off</td>
+  <td>Development only: follow the config without migrations.</td>
+</tr>
+<tr>
+  <td><code>migrationDir</code></td>
+  <td><code>./migrations</code></td>
+  <td>Where migrations are.</td>
+</tr>
+<tr>
+  <td><code>migrate</code></td>
+  <td>—</td>
+  <td><code>'onStartup'</code> applies pending migrations when the app starts.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If the database also holds tables of your own, give Gluon its own <code>schema</code>. Push refuses a schema
+with tables it did not create, and <strong><code>migrate:fresh</code> deletes every table in the schema</strong>, yours too.</p>
+<h2 id="without-a-server-pglite">Without a server: PGlite</h2>
+<p><a href="https://pglite.dev">PGlite</a> is Postgres compiled to WebAssembly, running inside your app. It is
+handy for developing against Postgres without installing it:</p>
+<pre><code class="language-bash">npm install --save-dev @electric-sql/pglite
+</code></pre>
+<pre><code class="language-js">db: postgresAdapter({ pglite: './.data/pg', push: true })   // a folder, or `true` for in memory
+</code></pre>
+<p>It has one connection and one process, so use a real server in production.</p>
+<h2 id="how-content-is-stored">How content is stored</h2>
+<p>As on SQLite (see <a href="architecture.html#4-database-schema-generation-and-migrations">architecture.md</a>),
+with Postgres types: <code>jsonb</code> for arrays, blocks and rich text, <code>boolean</code>, <code>double precision</code> for
+numbers, and <code>timestamp(3) with time zone</code> for dates. The API always gives dates as ISO strings.</p>
+<p><strong>Long names.</strong> Postgres cuts names after 63 bytes. Gluon refuses a config whose table or column
+names would be longer, and says which; index names are shortened safely.</p>
+<h2 id="migrations">Migrations</h2>
+<p>The commands are the same. <code>migrate:create</code> writes SQL for the database your config is using, so
+SQLite migrations do not run on Postgres: see <a href="deployment.html#migrations">deployment.md</a>.</p>
+<p>Changing a field's type (say, text to number) converts the stored values
+(<code>ALTER COLUMN … USING …</code>). If one cannot be converted, the migration fails and changes nothing.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../postgres.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html" aria-current="page">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

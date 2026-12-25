@@ -1,0 +1,2129 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gluon CMS — architecture (Phase 0 design) | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="gluon-cms--architecture-phase-0-design">Gluon CMS — architecture (Phase 0 design)</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#0-summary">0. Summary</a></li><li><a href="#1-package-layout">1. Package layout</a></li><li><a href="#2-config-format">2. Config format</a></li><li><a href="#3-how-a-site-wires-it-up">3. How a site wires it up</a></li><li><a href="#4-database-schema-generation-and-migrations">4. Database: schema generation and migrations</a></li><li><a href="#5-one-core-for-every-entry-point">5. One core for every entry point</a></li><li><a href="#6-local-api">6. Local API</a></li><li><a href="#7-rest-api">7. REST API</a></li><li><a href="#8-admin-panel">8. Admin panel</a></li><li><a href="#9-auth-and-sessions">9. Auth and sessions</a></li><li><a href="#10-access-control">10. Access control</a></li><li><a href="#11-hooks">11. Hooks</a></li><li><a href="#12-media-uploads">12. Media uploads</a></li><li><a href="#13-rich-text-blocks-and-relationships">13. Rich text, blocks and relationships</a></li><li><a href="#14-drafts-and-versions">14. Drafts and versions</a></li><li><a href="#15-localization-and-right-to-left">15. Localization and right-to-left</a></li><li><a href="#16-live-preview">16. Live preview</a></li><li><a href="#17-type-generation">17. Type generation</a></li><li><a href="#18-security-approach">18. Security approach</a></li><li><a href="#19-phases-as-agreed-in-the-brief">19. Phases (as agreed in the brief)</a></li><li><a href="#20-testing-strategy">20. Testing strategy</a></li><li><a href="#21-dependencies">21. Dependencies</a></li><li><a href="#22-open-questions">22. Open questions</a></li><li><a href="#23-main-risks">23. Main risks</a></li></ul></details></nav>
+<blockquote>
+<p><strong>Historical design document.</strong> For the implemented architecture and supported interfaces, see
+the <a href="index.html#how-gluon-works">project handbook</a>. Decisions marked <strong>[decide]</strong> were proposals
+at the time of writing; they are also collected under <a href="#22-open-questions">Open questions</a>.
+The text is kept as it was written. It mentions CI jobs and a test app, <code>apps/dev</code>, that are no
+longer in the repository.</p>
+<p>Name: <strong>Gluon CMS</strong> (decided 2026-12-18). npm package <code>gluon-cms</code> (free on npm as of
+2026-12-18), adapters under the <code>@gluon-cms/</code> scope (the npm organisation still has to be
+created), CLI <code>gluon</code>. Licence: MIT for now.</p>
+</blockquote>
+<hr />
+<h2 id="0-summary">0. Summary</h2>
+<p>Gluon is a code-first CMS that installs inside a SvelteKit 3 app. A <code>cms.config.js</code> file describes
+collections, globals, users and the database. From that one file Gluon derives:</p>
+<ol>
+<li>a <strong>database schema</strong> (Drizzle, SQLite or Postgres) and migrations,</li>
+<li>a <strong>Local API</strong> (<code>cms.find(...)</code>) that server code calls directly,</li>
+<li>a <strong>REST API</strong> mounted at <code>/api</code>,</li>
+<li>an <strong>admin panel</strong> mounted at <code>/admin</code>,</li>
+<li><strong>types</strong> (<code>.d.ts</code> + JSDoc typedefs) for every collection and global.</li>
+</ol>
+<p>All five go through <strong>one core</strong>: a set of <em>operations</em> (<code>find</code>, <code>create</code>, <code>update</code>, …) that each
+run the same pipeline of access control → hooks → validation → database → read-side processing.
+The Local API is the core. The REST API and the admin panel are thin adapters on top of it, so a
+rule written once in the config is enforced everywhere.</p>
+<h3 id="key-decisions-at-a-glance">Key decisions at a glance</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Area</th>
+  <th>Decision</th>
+  <th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Language</td>
+  <td>Plain JS + JSDoc, checked with <code>tsc --checkJs</code>; <code>.d.ts</code> emitted at build</td>
+  <td>Matches the brief; TS users still get types</td>
+</tr>
+<tr>
+  <td>UI</td>
+  <td>Svelte 5 runes only, shipped as uncompiled <code>.svelte</code> via <code>@sveltejs/package</code></td>
+  <td>The host app compiles it with its own Svelte version</td>
+</tr>
+<tr>
+  <td>Framework</td>
+  <td>SvelteKit 3 only (<strong>decided</strong> 2026-12-18; the brief said 2, but 3.0 shipped on 2026-10-01 and new apps get it)</td>
+  <td>One target to build and test; see §8.5</td>
+</tr>
+<tr>
+  <td>ORM</td>
+  <td>Drizzle ORM; schema built <strong>in memory</strong> from the config</td>
+  <td>Config is the single source of truth, no drift</td>
+</tr>
+<tr>
+  <td>Migrations</td>
+  <td>Diff of the config-derived schema against the last snapshot, using <code>drizzle-kit</code>'s programmatic API</td>
+  <td>Same approach Payload 3 uses; SQL is reviewable and committed</td>
+</tr>
+<tr>
+  <td>SQLite driver</td>
+  <td><code>@libsql/client</code></td>
+  <td>Supports async transactions (needed by hooks that call the Local API); <code>better-sqlite3</code> does not</td>
+</tr>
+<tr>
+  <td>Postgres driver</td>
+  <td><code>pg</code> (node-postgres)</td>
+  <td>Most mature, pooled, works with every host</td>
+</tr>
+<tr>
+  <td>IDs</td>
+  <td>UUIDv7 strings, generated in JS</td>
+  <td>Same on both databases, sortable by time, not guessable, safe to copy between environments</td>
+</tr>
+<tr>
+  <td>Arrays and blocks</td>
+  <td>Stored as <strong>JSON columns</strong>, with relationships inside them mirrored into a <code>_rels</code> table (<strong>decided</strong> 2026-12-18)</td>
+  <td>Far simpler than one table per block type; see §4.3</td>
+</tr>
+<tr>
+  <td>Drafts</td>
+  <td>Main table = published state; versions table = full JSON snapshots; draft-mode queries run against the latest version</td>
+  <td>Public reads stay fast and can never leak drafts; see §14</td>
+</tr>
+<tr>
+  <td>Passwords</td>
+  <td><code>scrypt</code> from <code>node:crypto</code> (OWASP parameters), self-describing hash format</td>
+  <td>No native dependency; upgradeable later to argon2</td>
+</tr>
+<tr>
+  <td>Sessions</td>
+  <td>Opaque random token in an <code>HttpOnly</code> cookie; only its SHA-256 hash is stored in the database</td>
+  <td>Revocable, no JWT pitfalls</td>
+</tr>
+<tr>
+  <td>Default access</td>
+  <td>Every operation requires a logged-in user unless the config says otherwise <strong>[decide]</strong></td>
+  <td>Secure by default; public read is an explicit opt-in</td>
+</tr>
+<tr>
+  <td>Rich text</td>
+  <td>Tiptap 3 (ProseMirror) editor, stored as ProseMirror JSON, rendered by a Svelte component (no <code>{@html}</code>) (<strong>decided</strong> 2026-12-18)</td>
+  <td>Mature, framework-neutral, handles RTL; output is structured data</td>
+</tr>
+<tr>
+  <td>Live preview</td>
+  <td>Server-side: autosave a draft, then the preview iframe calls <code>invalidateAll()</code></td>
+  <td>Works with any page's own <code>load</code> function; same-origin so no CORS</td>
+</tr>
+<tr>
+  <td>Runtime</td>
+  <td>A long-running Node server (adapter-node), Node 22+; Bun kept working by using only Node APIs Bun implements, checked in CI</td>
+  <td>First site runs on a regular Node server; Bun is being considered</td>
+</tr>
+<tr>
+  <td>Images</td>
+  <td><code>sharp</code> (optional peer dependency)</td>
+  <td>The standard; fast; handles focal-point crops and format conversion</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="1-package-layout">1. Package layout</h2>
+<p>pnpm workspace monorepo:</p>
+<pre><code>gluon/
+├─ package.json                 # private workspace root: scripts, dev tooling
+├─ pnpm-workspace.yaml
+├─ docs/                        # architecture, getting started, references, deployment
+├─ packages/
+│  ├─ gluon-cms/                # npm: gluon-cms   — what a site installs
+│  │  ├─ src/
+│  │  │  ├─ index.js            # server entry: defineConfig, createCMS, field helpers, errors
+│  │  │  ├─ config/             # defineConfig, defaults, config checking (&quot;sanitize&quot;)
+│  │  │  ├─ fields/             # one module per field type: validate, defaults, storage, client shape
+│  │  │  ├─ database/           # adapter interface + adapter-neutral &quot;table model&quot; built from config
+│  │  │  ├─ operations/         # collections/, globals/, auth/, versions/ — the shared core
+│  │  │  ├─ access/             # access evaluation, where-merging, field-level stripping
+│  │  │  ├─ hooks/              # hook runner
+│  │  │  ├─ validation/         # built-in validators (pure, browser-safe) + runner
+│  │  │  ├─ query/              # where/sort/select parsing + checking, population (depth)
+│  │  │  ├─ auth/               # passwords, sessions, reset tokens, API keys, rate limiting
+│  │  │  ├─ uploads/            # storage adapter interface, local disk adapter, image pipeline
+│  │  │  ├─ richtext/           # node schema, server-side JSON→HTML, plain text, rel extraction
+│  │  │  ├─ localization/
+│  │  │  ├─ rest/               # router, query-string parser, request/response mapping
+│  │  │  ├─ sveltekit/          # handle(), admin load/actions, REST handlers, preview endpoint
+│  │  │  ├─ typegen/            # config → .d.ts + JSDoc typedefs
+│  │  │  ├─ cli/                # `gluon` bin: migrate*, generate:*
+│  │  │  ├─ vite/               # tiny Vite plugin (server-only guard, dev reload)
+│  │  │  ├─ client/             # BROWSER-SAFE: live preview, &lt;RichText&gt;, &lt;Image&gt;, srcset helper
+│  │  │  └─ admin/              # BROWSER: Svelte 5 admin UI components + i18n strings (en, ar)
+│  │  └─ package.json           # &quot;exports&quot; map, see below
+│  ├─ drizzle/                  # npm: @gluon-cms/drizzle — shared Drizzle code for both dialects
+│  ├─ db-sqlite/                # npm: @gluon-cms/db-sqlite   (libsql)
+│  ├─ storage-s3/               # npm: @gluon-cms/storage-s3 (S3-compatible buckets, no dependencies)
+│  └─ db-postgres/              # npm: @gluon-cms/db-postgres (pg)
+└─ apps/
+   └─ example/                  # SvelteKit corporate site (EN/AR) using the packages
+</code></pre>
+<p><strong>Why one main package and not ten?</strong> The developer experience in the brief is
+<code>npm install &lt;name&gt;</code>. Core, SvelteKit glue and the admin UI change together and are versioned
+together. Database adapters are separate because they carry native drivers that a site only needs
+one of. The storage adapter for S3 and similar services is a separate, optional package,
+<code>@gluon-cms/storage-s3</code>; the local disk adapter ships in the main package.</p>
+<h3 id="gluon-cms-export-map"><code>gluon-cms</code> export map</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Import</th>
+  <th>Runs on</th>
+  <th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>gluon-cms</code></td>
+  <td>server only</td>
+  <td><code>defineConfig</code>, <code>createCMS</code>, errors, field/access helpers</td>
+</tr>
+<tr>
+  <td><code>gluon-cms/sveltekit</code></td>
+  <td>server only</td>
+  <td><code>adminLoad</code>, <code>adminActions</code>, <code>restHandlers</code>, <code>previewHandler</code></td>
+</tr>
+<tr>
+  <td><code>gluon-cms/storage</code></td>
+  <td>server only</td>
+  <td><code>localDiskStorage()</code>, the storage adapter typedef</td>
+</tr>
+<tr>
+  <td><code>gluon-cms/vite</code></td>
+  <td>build</td>
+  <td><code>gluon()</code> Vite plugin</td>
+</tr>
+<tr>
+  <td><code>gluon-cms/admin</code></td>
+  <td>browser + SSR</td>
+  <td><code>&lt;Admin&gt;</code> root component</td>
+</tr>
+<tr>
+  <td><code>gluon-cms/client</code></td>
+  <td>browser + SSR</td>
+  <td><code>livePreview()</code>, <code>&lt;RichText&gt;</code>, <code>&lt;Image&gt;</code>, <code>srcset()</code>, built-in validators</td>
+</tr>
+<tr>
+  <td><code>gluon-cms/types</code></td>
+  <td>types only</td>
+  <td>public typedefs</td>
+</tr>
+</tbody>
+</table></div>
+<p>Server-only entries begin with a guard that throws if <code>import.meta.env?.SSR === false</code>, and the
+Vite plugin fails the build if <code>gluon-cms</code>, <code>gluon-cms/sveltekit</code>, a database adapter or
+<code>cms.config.js</code> ever lands in a client chunk. This backs up SvelteKit's own <code>src/lib/server</code> rule,
+which only protects files inside the app.</p>
+<hr />
+<h2 id="2-config-format">2. Config format</h2>
+<p>The config is a JS module at the project root. It may export an object or a function of <code>env</code>,
+so that the same file works inside SvelteKit and in the CLI (where Gluon loads <code>.env</code> with
+<code>process.loadEnvFile</code>). By default <code>env</code> is <code>process.env</code>; an app that declares its variables
+with SvelteKit 3's <code>defineEnvVars</code> can pass them instead (<code>createCMS(config, { env })</code>). Secrets never use <code>PUBLIC_</code>
+variables and never reach the browser: the admin panel receives a <em>client config</em> with every
+function, secret and database detail removed (§8.2).</p>
+<h3 id="21-full-example-the-example-corporate-site">2.1 Full example (the example corporate site)</h3>
+<pre><code class="language-js">// cms.config.js
+import { defineConfig } from 'gluon-cms';
+import { sqliteAdapter } from '@gluon-cms/db-sqlite';
+import { localDiskStorage } from 'gluon-cms/storage';
+
+import { Users } from './cms/collections/users.js';
+import { Media } from './cms/collections/media.js';
+import { Pages } from './cms/collections/pages.js';
+import { Insights } from './cms/collections/insights.js';
+import { Products } from './cms/collections/products.js';
+import { Navigation } from './cms/globals/navigation.js';
+import { Footer } from './cms/globals/footer.js';
+import { SiteSettings } from './cms/globals/site-settings.js';
+
+export default defineConfig(({ env }) =&gt; ({
+  secret: env.GLUON_SECRET,                // ≥ 32 random bytes; startup fails without it in production
+  serverURL: env.ORIGIN,                   // used for absolute URLs in emails and the REST API
+
+  db: sqliteAdapter({
+    url: env.DATABASE_URL ?? 'file:./data/cms.db',
+    push: env.NODE_ENV !== 'production',   // dev only: sync schema without writing migrations
+    migrationDir: './migrations'
+  }),
+  // production alternative:
+  // db: postgresAdapter({ url: env.DATABASE_URL, pool: { max: 10 } }),
+
+  routes: { admin: '/admin', api: '/api' }, // must match where the route files are mounted
+
+  localization: {
+    locales: [
+      { code: 'en', label: 'English' },
+      { code: 'ar', label: 'العربية', dir: 'rtl' }
+    ],
+    defaultLocale: 'en',
+    fallback: true                         // missing Arabic text falls back to English on read
+  },
+
+  admin: {
+    user: 'users',                         // which auth collection may log into the admin panel
+    languages: ['en', 'ar'],               // admin interface language (separate from content locales)
+    meta: { titleSuffix: ' · Example Co. CMS' },
+    livePreview: {
+      collections: ['pages', 'insights', 'products'],
+      breakpoints: [
+        { name: 'mobile', width: 375, height: 667 },
+        { name: 'tablet', width: 768, height: 1024 }
+      ]
+    }
+  },
+
+  upload: {
+    storage: localDiskStorage({ dir: './uploads' }), // outside /static; served through the API
+    maxFileSize: 20 * 1024 * 1024
+  },
+
+  email: {
+    from: 'Example Co. &lt;no-reply@example.com&gt;',
+    // Gluon has no email dependency. Give it a function; in dev the default logs to the console.
+    send: async ({ to, subject, html, text }) =&gt; { /* e.g. call your provider's HTTP API */ }
+  },
+
+  collections: [Users, Media, Pages, Insights, Products],
+  globals: [Navigation, Footer, SiteSettings],
+
+  typescript: { outputFile: './src/lib/cms-types.d.ts' }
+}));
+</code></pre>
+<pre><code class="language-js">// cms/access.js — access helpers are ordinary functions
+/** @param {{ user?: { roles?: string[] } | null }} args */
+export const isAdmin = ({ user }) =&gt; Boolean(user?.roles?.includes('admin'));
+export const isEditor = ({ user }) =&gt; Boolean(user?.roles?.some((r) =&gt; r === 'admin' || r === 'editor'));
+export const anyone = () =&gt; true;
+/** Logged-in users see everything; the public sees only published entries. */
+export const publishedOrEditor = ({ user }) =&gt;
+  isEditor({ user }) ? true : { _status: { equals: 'published' } };
+</code></pre>
+<pre><code class="language-js">// cms/collections/users.js
+import { isAdmin } from '../access.js';
+
+/** @type {import('gluon-cms').CollectionConfig} */
+export const Users = {
+  slug: 'users',
+  auth: {
+    tokenExpiration: 60 * 60 * 24 * 7,     // session idle lifetime (seconds)
+    maxLoginAttempts: 5,
+    lockTime: 10 * 60,                     // seconds
+    apiKeys: true                          // per-user API keys for REST clients outside the app
+  },
+  admin: { useAsTitle: 'name', defaultColumns: ['name', 'email', 'roles'] },
+  access: {
+    admin: ({ user }) =&gt; Boolean(user?.roles?.length), // may log into /admin at all
+    read: ({ user }) =&gt; (isAdmin({ user }) ? true : { id: { equals: user?.id } }),
+    create: isAdmin,
+    update: ({ user }) =&gt; (isAdmin({ user }) ? true : { id: { equals: user?.id } }),
+    delete: isAdmin
+  },
+  fields: [
+    // email and password fields are added automatically by `auth`
+    { name: 'name', type: 'text', required: true },
+    {
+      name: 'roles', type: 'select', hasMany: true, required: true, defaultValue: ['editor'],
+      options: ['admin', 'editor'],
+      access: { update: isAdmin }          // field-level: only admins can change roles
+    }
+  ]
+};
+</code></pre>
+<pre><code class="language-js">// cms/collections/media.js
+import { anyone, isEditor } from '../access.js';
+
+/** @type {import('gluon-cms').CollectionConfig} */
+export const Media = {
+  slug: 'media',
+  upload: {
+    mimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'application/pdf'],
+    imageSizes: [
+      { name: 'thumbnail', width: 320, height: 320, fit: 'cover' }, // cropped around the focal point
+      { name: 'small', width: 640 },
+      { name: 'medium', width: 1024 },
+      { name: 'large', width: 1920 }
+    ],
+    formats: ['webp'],                     // also write a WebP of every size
+    focalPoint: true,
+    placeholder: true                      // tiny blurred base64 preview for &lt;Image&gt;
+  },
+  access: { read: anyone, create: isEditor, update: isEditor, delete: isEditor },
+  fields: [
+    { name: 'alt', type: 'text', required: true, localized: true },
+    { name: 'caption', type: 'textarea', localized: true }
+  ]
+};
+</code></pre>
+<pre><code class="language-js">// cms/collections/insights.js
+import { publishedOrEditor, isEditor } from '../access.js';
+import { slugField } from 'gluon-cms';
+
+/** @type {import('gluon-cms').CollectionConfig} */
+export const Insights = {
+  slug: 'insights',
+  labels: { singular: { en: 'Insight', ar: 'مقال' }, plural: { en: 'Insights', ar: 'مقالات' } },
+  admin: {
+    useAsTitle: 'title',
+    defaultColumns: ['title', 'publishedAt', '_status'],
+    listSearchableFields: ['title', 'excerpt'],
+    preview: ({ doc, locale }) =&gt; `/${locale}/insights/${doc.slug}`
+  },
+  versions: { drafts: { autosave: { interval: 800 } }, maxPerDoc: 50 },
+  access: { read: publishedOrEditor, create: isEditor, update: isEditor, delete: isEditor },
+  hooks: {
+    beforeChange: [
+      ({ data, operation }) =&gt; {
+        if (operation === 'create' &amp;&amp; !data.publishedAt) data.publishedAt = new Date().toISOString();
+        return data;
+      }
+    ],
+    afterChange: [async ({ doc, req }) =&gt; { /* e.g. ping a search index */ }]
+  },
+  fields: [
+    { name: 'title', type: 'text', required: true, localized: true, maxLength: 160 },
+    slugField({ from: 'title' }),          // text, unique, indexed, auto-filled in the admin
+    { name: 'publishedAt', type: 'date', required: true, admin: { position: 'sidebar' } },
+    { name: 'author', type: 'relationship', relationTo: 'users', admin: { position: 'sidebar' } },
+    { name: 'heroImage', type: 'upload', relationTo: 'media' },
+    { name: 'excerpt', type: 'textarea', localized: true, maxLength: 300 },
+    { name: 'body', type: 'richText', required: true, localized: true },
+    { name: 'relatedProducts', type: 'relationship', relationTo: 'products', hasMany: true, maxRows: 4 },
+    {
+      name: 'seo', type: 'group',
+      fields: [
+        { name: 'title', type: 'text', localized: true, maxLength: 70 },
+        { name: 'description', type: 'textarea', localized: true, maxLength: 160 },
+        { name: 'image', type: 'upload', relationTo: 'media' }
+      ]
+    }
+  ]
+};
+</code></pre>
+<pre><code class="language-js">// cms/collections/products.js
+import { publishedOrEditor, isEditor } from '../access.js';
+import { slugField } from 'gluon-cms';
+
+const MINERALS = [
+  { name: 'calcium', en: 'Calcium (Ca)', ar: 'الكالسيوم' },
+  { name: 'magnesium', en: 'Magnesium (Mg)', ar: 'المغنيسيوم' },
+  { name: 'sodium', en: 'Sodium (Na)', ar: 'الصوديوم' },
+  { name: 'potassium', en: 'Potassium (K)', ar: 'البوتاسيوم' },
+  { name: 'bicarbonate', en: 'Bicarbonate (HCO₃)', ar: 'البيكربونات' },
+  { name: 'sulphate', en: 'Sulphate (SO₄)', ar: 'الكبريتات' },
+  { name: 'chloride', en: 'Chloride (Cl)', ar: 'الكلوريد' },
+  { name: 'nitrate', en: 'Nitrate (NO₃)', ar: 'النترات' },
+  { name: 'fluoride', en: 'Fluoride (F)', ar: 'الفلوريد' },
+  { name: 'silica', en: 'Silica (SiO₂)', ar: 'السيليكا' }
+];
+
+/** @type {import('gluon-cms').CollectionConfig} */
+export const Products = {
+  slug: 'products',
+  admin: { useAsTitle: 'name', defaultColumns: ['name', 'range', 'sizes'] },
+  versions: { drafts: true },
+  access: { read: publishedOrEditor, create: isEditor, update: isEditor, delete: isEditor },
+  fields: [
+    { name: 'name', type: 'text', required: true, localized: true },
+    slugField({ from: 'name' }),
+    { name: 'range', type: 'select', required: true, options: [
+      { value: 'still', label: { en: 'Still', ar: 'طبيعية' } },
+      { value: 'sparkling', label: { en: 'Sparkling', ar: 'فوارة' } }
+    ] },
+    { name: 'sizes', type: 'select', hasMany: true, options: ['330ml', '500ml', '1.5L', '5L'] },
+    { name: 'image', type: 'upload', relationTo: 'media', required: true },
+    { name: 'description', type: 'richText', localized: true },
+    {
+      // A fixed list of minerals, so plain number fields, not an array: each one becomes a real
+      // column (minerals_calcium, …) that can be filtered, sorted and compared across products:
+      // where: { 'minerals.calcium': { less_than: 10 } }, sort: '-minerals.magnesium'
+      name: 'minerals', type: 'group',
+      admin: { description: 'Typical analysis in mg/L. Leave empty if not on the label.' },
+      fields: MINERALS.map(({ name, en, ar }) =&gt; ({
+        name, type: 'number', min: 0, label: { en, ar }, admin: { step: 0.01, width: '33%' }
+      }))
+    },
+    { name: 'ph', type: 'number', min: 0, max: 14, admin: { step: 0.1 } },
+    { name: 'tds', type: 'number', min: 0, admin: { description: 'Total dissolved solids, mg/L' } }
+  ]
+};
+</code></pre>
+<pre><code class="language-js">// cms/collections/pages.js
+import { publishedOrEditor, isEditor } from '../access.js';
+import { Hero, RichTextSection, ProductGrid, InsightList, CallToAction, MediaText } from '../blocks/index.js';
+
+/** @type {import('gluon-cms').CollectionConfig} */
+export const Pages = {
+  slug: 'pages',
+  admin: {
+    useAsTitle: 'title',
+    preview: ({ doc, locale }) =&gt; `/${locale}/${doc.slug === 'home' ? '' : doc.slug}`
+  },
+  versions: { drafts: { autosave: true } },
+  access: { read: publishedOrEditor, create: isEditor, update: isEditor, delete: isEditor },
+  fields: [
+    { name: 'title', type: 'text', required: true, localized: true },
+    { name: 'slug', type: 'text', required: true, unique: true, index: true,
+      validate: (v) =&gt; /^[a-z0-9-]+(\/[a-z0-9-]+)*$/.test(v ?? '') || 'Lowercase letters, digits, - and /' },
+    { name: 'layout', type: 'blocks', localized: true, minRows: 1,
+      blocks: [Hero, RichTextSection, ProductGrid, InsightList, CallToAction, MediaText] },
+    { name: 'seo', type: 'group', fields: [
+      { name: 'title', type: 'text', localized: true },
+      { name: 'description', type: 'textarea', localized: true }
+    ] }
+  ]
+};
+
+// cms/blocks/hero.js
+/** @type {import('gluon-cms').Block} */
+export const Hero = {
+  slug: 'hero',
+  labels: { singular: { en: 'Hero', ar: 'واجهة' }, plural: { en: 'Heroes', ar: 'واجهات' } },
+  fields: [
+    { name: 'heading', type: 'text', required: true },
+    { name: 'subheading', type: 'textarea' },
+    { name: 'image', type: 'upload', relationTo: 'media', required: true },
+    { name: 'cta', type: 'group', fields: [
+      { name: 'label', type: 'text' },
+      { name: 'link', type: 'relationship', relationTo: ['pages', 'insights', 'products'] } // polymorphic
+    ] }
+  ]
+};
+</code></pre>
+<pre><code class="language-js">// cms/globals/navigation.js
+import { anyone, isEditor } from '../access.js';
+
+/** @type {import('gluon-cms').GlobalConfig} */
+export const Navigation = {
+  slug: 'navigation',
+  access: { read: anyone, update: isEditor },
+  fields: [
+    { name: 'items', type: 'array', localized: true, maxRows: 8, fields: [
+      { name: 'label', type: 'text', required: true },
+      { name: 'type', type: 'select', defaultValue: 'internal', options: ['internal', 'external'] },
+      { name: 'page', type: 'relationship', relationTo: 'pages',
+        admin: { condition: { field: 'type', equals: 'internal' } } },
+      { name: 'url', type: 'text',
+        admin: { condition: { field: 'type', equals: 'external' } } },
+      { name: 'children', type: 'array', fields: [ /* same shape, one level */ ] }
+    ] }
+  ]
+};
+// footer.js and site-settings.js follow the same pattern (columns of links, social links, contact
+// details, default SEO image, analytics ID).
+</code></pre>
+<h3 id="22-config-checking">2.2 Config checking</h3>
+<p><code>createCMS(config)</code> runs a <strong>sanitize</strong> step once at startup and throws one error listing every
+problem, with the path in the config (<code>collections[3].fields[5].relationTo</code>). It checks, among
+other things: unique slugs; field names are valid identifiers and not reserved (<code>id</code>, <code>_status</code>,
+<code>createdAt</code>, …); <code>relationTo</code> targets exist; <code>upload</code> fields point at upload collections;
+<code>useAsTitle</code> names a top-level text-like field; collection slugs avoid reserved REST path words
+(<code>globals</code>, <code>preview</code>); <code>localized</code> is not set inside an <code>array</code> or
+<code>blocks</code> field (v1 rule, §15.1); <code>admin.condition</code> references sibling fields; <code>localization</code>
+locale codes are valid BCP 47 tags; the <code>secret</code> is present and long enough in production.</p>
+<p>Sanitize fills defaults (labels from names, default access, timestamps, auth fields, upload fields,
+<code>_status</code> when drafts are on) so the rest of the code works on one normalised shape.</p>
+<h3 id="23-field-types-and-options">2.3 Field types and options</h3>
+<p>Common field options: <code>name</code>, <code>label</code> (string or <code>{ en, ar }</code>), <code>required</code>, <code>unique</code>, <code>index</code>,
+<code>localized</code>, <code>defaultValue</code> (value or <code>({ user, locale }) =&gt; value</code>), <code>validate</code>,
+<code>access: { read, create, update }</code>, <code>hidden</code> (never sent from the API), and
+<code>admin: { description, placeholder, position: 'main' | 'sidebar', readOnly, hidden, width, condition }</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Type</th>
+  <th>Type-specific options</th>
+  <th>Stored as (SQLite / Postgres)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>text</code></td>
+  <td><code>minLength</code>, <code>maxLength</code></td>
+  <td><code>text</code> / <code>varchar</code></td>
+</tr>
+<tr>
+  <td><code>textarea</code></td>
+  <td><code>minLength</code>, <code>maxLength</code>, <code>admin.rows</code></td>
+  <td><code>text</code> / <code>text</code></td>
+</tr>
+<tr>
+  <td><code>email</code></td>
+  <td>— (lower-cased, syntax-checked)</td>
+  <td><code>text</code> / <code>varchar</code></td>
+</tr>
+<tr>
+  <td><code>number</code></td>
+  <td><code>min</code>, <code>max</code>, <code>integer</code>, <code>admin.step</code></td>
+  <td><code>real</code> or <code>integer</code> / <code>double precision</code> or <code>integer</code></td>
+</tr>
+<tr>
+  <td><code>checkbox</code></td>
+  <td>—</td>
+  <td><code>integer</code> 0/1 / <code>boolean</code></td>
+</tr>
+<tr>
+  <td><code>select</code></td>
+  <td><code>options</code>, <code>hasMany</code></td>
+  <td><code>text</code> / <code>varchar</code>; <code>hasMany</code> → JSON array</td>
+</tr>
+<tr>
+  <td><code>date</code></td>
+  <td><code>admin.date: { pickerAppearance: 'dayOnly' \| 'dayAndTime' \| 'timeOnly' }</code></td>
+  <td>ISO-8601 UTC <code>text</code> / <code>timestamptz(3)</code></td>
+</tr>
+<tr>
+  <td><code>richText</code></td>
+  <td><code>features</code> (marks, headings, lists, links, uploads, relationships)</td>
+  <td>JSON</td>
+</tr>
+<tr>
+  <td><code>upload</code></td>
+  <td><code>relationTo</code> (upload collection), <code>hasMany</code>, <code>filterOptions</code></td>
+  <td>same as <code>relationship</code></td>
+</tr>
+<tr>
+  <td><code>relationship</code></td>
+  <td><code>relationTo</code> (string or array = polymorphic), <code>hasMany</code>, <code>minRows</code>, <code>maxRows</code>, <code>filterOptions</code></td>
+  <td>FK column or <code>_rels</code> rows (§4.3)</td>
+</tr>
+<tr>
+  <td><code>array</code></td>
+  <td><code>fields</code>, <code>minRows</code>, <code>maxRows</code>, <code>labels</code></td>
+  <td>JSON</td>
+</tr>
+<tr>
+  <td><code>group</code></td>
+  <td><code>fields</code></td>
+  <td>flattened into parent columns (<code>seo_title</code>)</td>
+</tr>
+<tr>
+  <td><code>blocks</code></td>
+  <td><code>blocks</code>, <code>minRows</code>, <code>maxRows</code></td>
+  <td>JSON</td>
+</tr>
+<tr>
+  <td><code>row</code>, <code>collapsible</code>, <code>tabs</code></td>
+  <td>layout only, no data</td>
+  <td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>admin.condition</code> is <strong>declarative</strong> in v1 (<code>{ field, equals | notEquals | in | exists }</code>, combinable
+with <code>and</code>/<code>or</code>) so it can be sent to the browser as data. Function conditions would need the
+config in the browser bundle; that is a later, plugin-era feature.</p>
+<hr />
+<h2 id="3-how-a-site-wires-it-up">3. How a site wires it up</h2>
+<pre><code>my-site/
+├─ cms.config.js
+├─ cms/                               # collections, globals, blocks, access helpers
+├─ migrations/                        # generated, committed
+├─ uploads/                           # local disk storage (git-ignored)
+├─ vite.config.js                     # plugins: [sveltekit(), gluon()]
+└─ src/
+   ├─ app.html                        # &lt;html lang=&quot;%gluon.lang%&quot; dir=&quot;%gluon.dir%&quot;&gt;
+   ├─ hooks.server.js
+   ├─ lib/server/cms.js
+   └─ routes/
+      ├─ (site)/+layout.svelte        # the website's header/footer live here, not in the root
+      ├─ (site)/[[lang=locale]]/insights/[slug]/+page.server.js
+      ├─ (cms)/admin/[...path]/+page.server.js
+      ├─ (cms)/admin/[...path]/+page.svelte
+      └─ api/[...path]/+server.js
+</code></pre>
+<pre><code class="language-js">// src/lib/server/cms.js   — src/lib/server: SvelteKit refuses to bundle it for the browser
+import { createCMS } from 'gluon-cms';
+import config from '../../../cms.config.js';
+
+export const cms = await createCMS(config); // reads process.env
+</code></pre>
+<pre><code class="language-js">// src/hooks.server.js
+import { sequence } from '@sveltejs/kit/hooks';
+import { cms } from '#lib/server/cms.js';
+
+export const handle = sequence(cms.handle /* , your own handles */);
+</code></pre>
+<p><code>cms.handle</code> does four things per request: reads the session cookie or API key (only when one is
+present) and sets <code>event.locals.user</code>; sets <code>event.locals.cms</code>, a Local API bound to this request
+(its user, locale and draft mode); resolves <code>lang</code>/<code>dir</code> and replaces <code>%gluon.lang%</code> and
+<code>%gluon.dir%</code> in <code>app.html</code>; and adds security headers on admin and API responses.
+<em>(Built in Phase 2: user, <code>locals.cms</code>, sliding-session cookie refresh and headers. The
+<code>lang</code>/<code>dir</code> replacement, <code>locals.locale</code> and preview (draft) mode in Phase 5.)</em></p>
+<pre><code class="language-js">// src/routes/(cms)/admin/[...path]/+page.server.js
+export { load, actions } from 'gluon-cms/sveltekit/admin';
+</code></pre>
+<pre><code class="language-svelte">&lt;!-- src/routes/(cms)/admin/[...path]/+page.svelte --&gt;
+&lt;script&gt;
+  import { Admin } from 'gluon-cms/admin';
+  let { data, form } = $props();
+&lt;/script&gt;
+
+&lt;Admin {data} {form} /&gt;
+</code></pre>
+<pre><code class="language-js">// src/routes/api/[...path]/+server.js
+export { GET, POST, PATCH, DELETE, OPTIONS } from 'gluon-cms/sveltekit/rest';
+</code></pre>
+<p>The handlers find the CMS through <code>event.locals.cms</code>, so the route files stay one line and never
+import the config. A site's own routes under <code>/api</code> (e.g. <code>/api/contact/+server.js</code>) still work:
+SvelteKit prefers the more specific route. That also means a collection cannot share a slug with
+such a route; sanitize cannot see routes, so the docs call this out.</p>
+<p>Why the <code>(site)</code> / <code>(cms)</code> route groups: the root <code>+layout.svelte</code> applies to every page, so the
+website's chrome must live in a group layout, or the admin would render inside the site header.</p>
+<p>Reading content, exactly as in the brief:</p>
+<pre><code class="language-js">// src/routes/(site)/[[lang=locale]]/insights/[slug]/+page.server.js
+import { error } from '@sveltejs/kit';
+import { cms } from '#lib/server/cms.js';
+
+export async function load({ params }) {
+  const { docs } = await cms.find({
+    collection: 'insights',
+    where: { slug: { equals: params.slug } },
+    locale: params.lang ?? 'en',
+    depth: 1,
+    limit: 1
+  });
+  if (!docs.length) error(404);
+  return { insight: docs[0] };
+}
+</code></pre>
+<p>Called on the imported <code>cms</code> with no <code>user</code>, this runs as an <strong>anonymous visitor</strong>: access control
+applies, so only what the config makes public comes back, and drafts never do. Use
+<code>locals.cms.find(...)</code> instead to act as the logged-in user and to honour preview/draft mode
+(§16). Pass <code>overrideAccess: true</code> only for trusted system work such as a sitemap or a seed script.</p>
+<hr />
+<h2 id="4-database-schema-generation-and-migrations">4. Database: schema generation and migrations</h2>
+<h3 id="41-adapter-neutral-table-model">4.1 Adapter-neutral table model</h3>
+<p>Sanitized config → <strong>table model</strong>: a plain description of tables, columns (abstract types such as
+<code>text</code>, <code>number</code>, <code>bool</code>, <code>timestamp</code>, <code>json</code>, <code>id</code>), indexes, unique constraints and foreign keys.
+The model is built in <code>gluon-cms/src/database/</code>, independent of dialect, and is unit-tested on its
+own. <code>@gluon-cms/drizzle</code> turns it into real Drizzle tables for the dialect (<code>sqliteTable</code> or
+<code>pgTable</code>). Both happen in memory at startup; there is no generated schema file to drift out of
+date. (<code>gluon generate:db-schema</code> can still write one, for people who want raw Drizzle queries.)</p>
+<h3 id="42-tables-per-collection">4.2 Tables per collection</h3>
+<p>Example for <code>insights</code> (localized fields, drafts on, relationships):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Table</th>
+  <th>Columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>insights</code></td>
+  <td><code>id</code> (PK), <code>slug</code> (unique), <code>published_at</code>, <code>author_id</code> → <code>users.id</code> (set null), <code>hero_image_id</code> → <code>media.id</code> (set null), <code>seo_image_id</code> → <code>media.id</code>, <code>created_at</code>, <code>updated_at</code></td>
+</tr>
+<tr>
+  <td><code>insights_locales</code></td>
+  <td><code>id</code>, <code>_parent_id</code> → <code>insights.id</code> (cascade), <code>_locale</code>, <code>_status</code>, <code>_published_at</code> (per-locale publishing, §14), <code>title</code>, <code>excerpt</code>, <code>body</code> (json), <code>seo_title</code>, <code>seo_description</code>; unique(<code>_parent_id</code>, <code>_locale</code>)</td>
+</tr>
+<tr>
+  <td><code>insights_rels</code></td>
+  <td><code>id</code>, <code>parent_id</code> → <code>insights.id</code> (cascade), <code>path</code>, <code>locale</code>, <code>order</code>, <code>products_id</code> → <code>products.id</code> (cascade), <code>pages_id</code>, <code>media_id</code>, … one nullable FK column per target collection used anywhere in the collection</td>
+</tr>
+<tr>
+  <td><code>_insights_v</code></td>
+  <td><code>id</code>, <code>parent_id</code> → <code>insights.id</code> (cascade), <code>version</code> (json), <code>status</code>, <code>autosave</code>, <code>latest</code>, <code>created_by</code>, <code>created_at</code>, <code>updated_at</code>; index(<code>parent_id</code>, <code>latest</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Rules:</p>
+<ul>
+<li><strong>Scalar top-level fields</strong> → columns. <strong>Group</strong> sub-fields → flattened columns
+(<code>seo_title</code>). These are filterable, sortable and indexable.</li>
+<li><strong>Localized</strong> scalar fields → columns in <code>&lt;slug&gt;_locales</code>, one row per locale.</li>
+<li><strong>hasOne, single-target relationship/upload</strong> at top level or in a group → FK column
+<code>&lt;name&gt;_id</code>, <code>ON DELETE SET NULL</code>.</li>
+<li><strong>hasMany or polymorphic relationships</strong>, and <strong>every relationship inside rich text, arrays and
+blocks</strong> → rows in <code>&lt;slug&gt;_rels</code> with a <code>path</code> like <code>layout.2.cta.link</code> and <code>locale</code>. Deleting a
+target removes the row (<code>CASCADE</code>); a sweep then removes the dangling reference from the JSON in
+the same transaction.</li>
+<li><strong>Arrays, blocks, rich text</strong> → JSON columns (<code>text</code> with JSON in SQLite, <code>jsonb</code> in Postgres).
+Every array row and block gets a stable <code>id</code> (UUIDv7) for keyed editing and diffing.</li>
+<li><strong>Globals</strong> → the same layout with a single row (<code>navigation</code>, <code>navigation_locales</code>, …).</li>
+<li><strong>System tables</strong>: <code>_gluon_sessions</code>, <code>_gluon_migrations</code>, <code>_gluon_preferences</code> (per-user admin
+settings: list columns, sort, admin language), <code>_gluon_api_keys</code>; <code>_gluon_schedules</code> when a
+collection or global has <a href="#147-scheduled-publishing-added-later">scheduled publishing</a>.</li>
+<li>Auth collections get <code>email</code> (unique, lower-cased), <code>password_hash</code>, <code>login_attempts</code>,
+<code>lock_until</code>, <code>reset_token_hash</code>, <code>reset_token_expires</code>. <code>password_hash</code> and the reset columns
+are never selected by read operations.</li>
+</ul>
+<h3 id="43-why-json-for-arrays-and-blocks-decided">4.3 Why JSON for arrays and blocks (decided)</h3>
+<p>Payload's SQL adapters store each array and each block type in its own table. That makes every
+read a multi-table join, every write a delete-and-reinsert across many tables, and multiplies the
+work for drafts, versions and locales. For a corporate site the content inside blocks is almost
+never filtered or sorted on; it is read whole and rendered.</p>
+<p>So Gluon stores arrays and blocks as JSON and keeps the two things JSON loses:</p>
+<ul>
+<li><strong>Referential integrity and reverse lookups</strong> come from the <code>_rels</code> mirror (every relationship
+anywhere in the document has a row with a real foreign key).</li>
+<li><strong>Querying inside them</strong>, when needed, uses dotted paths compiled to <code>json_extract</code> (SQLite) or
+<code>-&gt;&gt;</code> (Postgres): <code>where: { 'layout.blockType': { equals: 'productGrid' } }</code> (&quot;pages that use
+the product grid&quot;) becomes an <code>EXISTS</code> over <code>json_each</code>/<code>jsonb_array_elements</code>. v1 supports
+<code>equals</code>, <code>in</code>, <code>exists</code> on these paths.</li>
+</ul>
+<p>The cost: no SQL-level <code>unique</code> inside arrays/blocks (a custom <code>validate</code> covers it), no range
+filters or sorting on values inside them, and filtering inside JSON is slower than on a column.</p>
+<p><strong>Modelling rule that follows:</strong> data you will filter, sort or compare on belongs in top-level
+fields, groups (flattened to columns) or its own collection, not in an array. Product minerals are
+the example: a fixed list, so a group of number fields (§2.1), not an array of rows.</p>
+<p><strong>Kept open for later:</strong> the storage of each field goes through one interface in
+<code>database/</code>, so a per-field <code>storage: 'table'</code> option (relational storage for the few arrays that
+need real queries) can be added after v1 without migrating existing JSON content.</p>
+<h3 id="44-migrations">4.4 Migrations</h3>
+<pre><code>migrations/
+├─ 20261218T101500_initial.js      # up() / down(): SQL statements, editable
+└─ 20261218T101500_initial.json    # snapshot of the schema after this migration
+</code></pre>
+<pre><code class="language-js">// migrations/20261218T101500_initial.js (generated)
+export async function up({ execute }) {
+  await execute(&quot;CREATE TABLE `insights` ( ... )&quot;);
+}
+export async function down({ execute }) {
+  await execute(&quot;DROP TABLE `insights`&quot;);
+}
+</code></pre>
+<p><code>execute(sql)</code> queues statements; they run together in one transaction after <code>up</code>/<code>down</code>
+returns, with foreign-key checks off so SQLite can rebuild tables without cascading deletes.
+Migrations are loaded from the folder at run time by the CLI; a generated <code>index.js</code> for bundlers
+is deferred until a deploy target needs it.</p>
+<p><strong>Renames.</strong> drizzle-kit cannot tell a rename from &quot;drop one column, add another&quot; and stops to
+ask in an interactive prompt, which fails in scripts and CI and would hang a dev server. Gluon
+never lets it get there (<code>@gluon-cms/drizzle</code> <code>plan.js</code>): renames the developer names are
+applied first (<code>ALTER TABLE … RENAME COLUMN</code>), then the rest is split into a drops-only diff and an
+additions-only diff, neither of which is ambiguous. When a table has columns both removed and
+added (or tables are both removed and added) <code>migrate:create</code> refuses and explains the two ways
+forward: <code>--rename table.old:new</code> to keep the data, or <code>--accept-drops</code>. Rename specs use
+database names: a localized field lives in <code>&lt;table&gt;_locales</code>, a group field is <code>group_field</code>.</p>
+<p>Commands (the <code>gluon</code> CLI loads <code>cms.config.js</code> and <code>.env</code> itself):</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>gluon migrate:create [name]</code></td>
+  <td>Builds the schema from the config, diffs it against the latest snapshot with <code>drizzle-kit</code>'s API, writes the SQL as a migration plus a new snapshot. Refuses drop+add pairs that could be renames until <code>--rename table.old:new</code> or <code>--accept-drops</code> says which.</td>
+</tr>
+<tr>
+  <td><code>gluon migrate</code></td>
+  <td>Applies pending migrations in order, each in a transaction, recorded in <code>_gluon_migrations</code>.</td>
+</tr>
+<tr>
+  <td><code>gluon migrate:status</code></td>
+  <td>Lists applied and pending migrations.</td>
+</tr>
+<tr>
+  <td><code>gluon migrate:down</code></td>
+  <td>Rolls back the last batch.</td>
+</tr>
+<tr>
+  <td><code>gluon migrate:fresh</code></td>
+  <td>Drops everything and re-applies (refuses when <code>NODE_ENV=production</code>).</td>
+</tr>
+<tr>
+  <td><code>gluon backup</code>, <code>backup:verify</code>, <code>restore</code></td>
+  <td>Encrypted backups of the database and local uploads, restore drills and restores; see <a href="deployment.html#backups">deployment.md</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Development</strong>: with <code>push: true</code>, startup syncs the database to the config directly, without
+writing migrations. The schema last pushed is kept in the <code>_gluon_schema</code> table and the change is
+planned from it like a migration (so push never prompts either). If the change would delete
+stored values (a removed field that has data, which includes a renamed one) it stops and lists
+them; <code>push: { acceptDataLoss: true }</code> applies it anyway. Push refuses a database that already
+has tables it did not create. Mixing push and migrations on one database is refused: once <code>migrate</code> has run against a
+database, push is disabled for it.</p>
+<p><strong>Production</strong>: run <code>gluon migrate</code> as a deploy step before the new version starts, or set
+<code>db.migrate: 'onStartup'</code>. Startup refuses to serve if the database is behind the migrations it
+knows about.</p>
+<p><strong>Data migrations</strong>: <code>up({ execute, db, cms })</code> also receives the Drizzle database and a Local API
+instance, for backfills. The docs warn that <code>cms</code> reflects the <em>current</em> config, not the config at the time the
+migration was written.</p>
+<h3 id="45-as-built-in-phase-6-two-databases">4.5 As built in Phase 6: two databases</h3>
+<ul>
+<li><strong>One implementation, two dialects.</strong> The document store, query compiler, migrator and push live
+in <code>@gluon-cms/drizzle</code>; a dialect file holds column types, JSON operators and error mapping, and
+an adapter package holds the connection. The unit test suite runs on SQLite, PGlite and Postgres.</li>
+<li><strong>Dates</strong> are <code>timestamp(3) with time zone</code> on Postgres, always read as ISO strings.</li>
+<li><strong>JSON comparisons</strong> on Postgres compare <code>jsonb</code> values, so numbers inside arrays compare as
+numbers (10 &gt; 9) and not as text.</li>
+<li><strong>drizzle-kit's SQL is adjusted</strong> (<code>cleanStatements</code>): it writes <code>&quot;public&quot;.</code> into foreign keys,
+which breaks other schemas, and leaves out the <code>USING</code> that a type change needs.</li>
+<li><strong>Names over 63 bytes</strong> would be cut silently by Postgres: table and column names that long are
+refused, index names are shortened with a hash.</li>
+<li><strong>SQLite's folder</strong> is made when missing; SQLite's own error does not say that is the problem.</li>
+</ul>
+<hr />
+<h2 id="5-one-core-for-every-entry-point">5. One core for every entry point</h2>
+<figure><figcaption>Request flow in the original design</figcaption><p>The REST API and admin actions call the Local API. Operations apply access rules, validation and change hooks, then write through the database adapter and run the read pipeline.</p><details><summary>Diagram source</summary><pre><code class="language-mermaid">flowchart LR
+  subgraph Entry points
+    L[&quot;Local API&lt;br/&gt;cms.find() in +page.server.js&quot;]
+    R[&quot;REST API&lt;br/&gt;/api/[...path]/+server.js&quot;]
+    A[&quot;Admin panel&lt;br/&gt;load + form actions&quot;]
+  end
+  L --&gt; O
+  R --&gt;|parse request, auth from cookie/API key| L
+  A --&gt;|load data, save via actions| L
+  subgraph Core
+    O[&quot;Operation&lt;br/&gt;find · findByID · create · update · delete · count&lt;br/&gt;findGlobal · updateGlobal · login · versions …&quot;]
+    O --&gt; AC[&quot;Access control&lt;br/&gt;collection + field&quot;]
+    AC --&gt; H1[&quot;beforeValidate hooks&quot;]
+    H1 --&gt; V[&quot;Validation&lt;br/&gt;built-in + custom&quot;]
+    V --&gt; H2[&quot;beforeChange hooks&quot;]
+    H2 --&gt; DB[(&quot;Database adapter&lt;br/&gt;Drizzle · SQLite / Postgres&quot;)]
+    DB --&gt; H3[&quot;afterChange hooks&quot;]
+    H3 --&gt; RD[&quot;Read pipeline&lt;br/&gt;field read access · depth population · afterRead hooks&quot;]
+  end
+</code></pre>
+</details></figure>
+<p>The REST API and the admin panel <strong>call the Local API</strong>; they never touch the database adapter.
+Their only jobs are translating HTTP into operation arguments (including who the user is) and
+translating results and errors back into HTTP or UI state.</p>
+<h3 id="51-the-request-context-req">5.1 The request context (<code>req</code>)</h3>
+<p>Every operation receives a <code>req</code> object that travels through access functions, hooks and nested
+calls:</p>
+<pre><code class="language-js">/** @typedef {Object} GluonRequest
+ * @property {User|null} user
+ * @property {string} locale          // 'en' | 'ar' | 'all'
+ * @property {string|false} fallbackLocale
+ * @property {boolean} draft          // read latest drafts instead of published state
+ * @property {Transaction} [transaction]  // set while inside a write
+ * @property {Record&lt;string, unknown&gt;} context  // free-form bag shared by hooks of one operation tree
+ * @property {import('@sveltejs/kit').RequestEvent} [event]  // present for HTTP/admin calls
+ * @property {GluonCMS} cms
+ */
+</code></pre>
+<p>A hook that calls <code>cms.update({ ..., req })</code> <strong>joins the current transaction</strong>. This matters most
+on SQLite, which allows one writer at a time: the adapter makes the writes of one process wait their
+turn (<code>packages/db-sqlite/src/write-queue.js</code>), so a call without <code>req</code> would wait for the very
+transaction it was made in, and fails with <code>SQLITE_BUSY</code> after <code>busyTimeout</code>. Outside a transaction,
+calls without <code>req</code> start their own.</p>
+<h3 id="52-the-write-pipeline-create--update">5.2 The write pipeline (<code>create</code> / <code>update</code>)</h3>
+<ol>
+<li>Resolve collection, locale, <code>req</code>. Start a transaction (or join <code>req.transaction</code>).</li>
+<li><strong>Collection access</strong> (<code>create</code>/<code>update</code>). A <code>Where</code> result on update is added to the query that
+loads the original document; no match → <code>403</code>/<code>404</code>.</li>
+<li>Load <code>originalDoc</code> (update only).</li>
+<li><strong>Field write access</strong>: values for fields the user may not create/update are dropped silently
+(Payload behaviour); unknown keys and system fields are dropped.</li>
+<li>Fill <code>defaultValue</code>s (top-level on create only; new array rows and blocks always), so hooks
+see the defaults.</li>
+<li><code>beforeValidate</code> hooks.</li>
+<li><strong>Validate</strong> every field (required, type, min/max, lengths, options, relationship targets
+exist, unique pre-check, custom <code>validate</code>). Targets are checked for existence, not for the
+user's read access, so an editor may link to a draft they can see in the admin but a visitor
+cannot; population on read applies read access. All errors are
+collected, not just the first. Drafts skip <code>required</code> (§14).</li>
+<li><code>beforeChange</code> hooks (auth collections: password hashing happens here, internally).</li>
+<li>Write: main row, locale rows, <code>_rels</code> rows, version row. Unique constraint violations from the
+database are mapped back to the field (covers races the pre-check missed).</li>
+<li>Commit, then <code>afterChange</code> hooks with the final document. (<code>afterChange</code> runs after commit so
+hooks that send emails or ping webhooks never act on a rolled-back write; a hook needing
+atomicity uses <code>beforeChange</code>.)</li>
+<li>Run the read pipeline on the result and return it.</li>
+</ol>
+<p><code>delete</code>: access → <code>beforeDelete</code> → delete in a transaction (FK cascades, JSON reference sweep,
+file deletion is queued until commit) → <code>afterDelete</code>.</p>
+<h3 id="53-the-read-pipeline-find--findbyid--findglobal">5.3 The read pipeline (<code>find</code> / <code>findByID</code> / <code>findGlobal</code>)</h3>
+<ol>
+<li><strong>Collection read access</strong> → <code>true</code>, <code>false</code> (<code>403</code>), or a <code>Where</code> that is <strong>AND-ed</strong> with the
+caller's <code>where</code>.</li>
+<li>Check the caller's <code>where</code>, <code>sort</code> and <code>select</code>: only known fields, and <strong>only fields the user
+can read</strong> (otherwise filtering becomes an oracle for hidden values).</li>
+<li>Query (main table in published mode, latest versions in draft mode).</li>
+<li><strong>Population</strong> to <code>depth</code> (default 1, hard cap <code>maxDepth</code>, default 3). IDs are collected per
+target collection per level and loaded with one <code>IN</code> query each, <strong>through the read operation
+of the target collection</strong>, so its access control and hooks apply. A per-request cache avoids
+loading the same document twice. Unreadable targets come back as the bare ID.</li>
+<li><strong>Field read access</strong>: fields the user may not read are removed (also inside groups, arrays,
+blocks).</li>
+<li><code>afterRead</code> hooks.</li>
+<li>Locale handling: one locale with fallback, or <code>locale: 'all'</code> returns <code>{ en, ar }</code> objects for
+localized fields (used by the admin panel and versions).</li>
+</ol>
+<h3 id="54-errors">5.4 Errors</h3>
+<p>One error hierarchy, mapped consistently by each entry point:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Error</th>
+  <th>REST status</th>
+  <th>Admin panel</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>ValidationError</code> <code>{ errors: [{ path, message }] }</code></td>
+  <td>400</td>
+  <td>messages under each field, summary at top, focus moves to the first</td>
+</tr>
+<tr>
+  <td><code>Forbidden</code></td>
+  <td>403</td>
+  <td>&quot;You don't have access&quot; view</td>
+</tr>
+<tr>
+  <td><code>NotFound</code></td>
+  <td>404</td>
+  <td>404 view</td>
+</tr>
+<tr>
+  <td><code>Unauthorized</code></td>
+  <td>401</td>
+  <td>redirect to login</td>
+</tr>
+<tr>
+  <td><code>LockedAccount</code>, <code>RateLimited</code></td>
+  <td>423 / 429</td>
+  <td>message on the login form</td>
+</tr>
+<tr>
+  <td>anything else</td>
+  <td>500, no internals in production</td>
+  <td>generic error, details logged server-side</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="6-local-api">6. Local API</h2>
+<pre><code class="language-js">const cms = await createCMS(config, { env });
+
+await cms.find({ collection, where, sort, limit, page, depth, select, locale, fallbackLocale,
+                 draft, user, overrideAccess, req, pagination });
+// → { docs, totalDocs, limit, page, totalPages, hasPrevPage, hasNextPage, prevPage, nextPage }
+await cms.findByID({ collection, id, depth, select, locale, draft, user, overrideAccess, req });
+await cms.count({ collection, where, user, overrideAccess, req, draft });   // → { totalDocs }
+await cms.create({ collection, data, draft, locale, file, user, overrideAccess, req });
+await cms.update({ collection, id, data, draft, locale, autosave, user, overrideAccess, req });
+await cms.delete({ collection, id, user, overrideAccess, req });
+await cms.findGlobal({ slug, depth, locale, draft, user, overrideAccess, req });
+await cms.updateGlobal({ slug, data, draft, locale, user, overrideAccess, req });
+
+// versions (Phase 5)
+await cms.findVersions({ collection, where: { parent: { equals: id } }, ... });
+await cms.restoreVersion({ collection, id: versionId, user, req });
+await cms.publish({ collection, id, locale: 'en' | 'all', user, req });   // publish one language or all
+await cms.unpublish({ collection, id, locale: 'ar' | 'all', user, req });
+
+// auth (Phase 2)
+await cms.login({ collection: 'users', email, password });  // → { user, token, expiresAt }
+await cms.forgotPassword({ collection: 'users', email });
+await cms.resetPassword({ collection: 'users', token, password });
+
+cms.handle;              // SvelteKit handle
+cms.forRequest(event);   // request-bound Local API (what locals.cms is)
+cms.config;              // sanitized config
+cms.db;                  // the Drizzle instance, for raw queries (bypasses everything)
+</code></pre>
+<p><strong>Access defaults</strong> (from the brief): access control is <strong>enforced</strong> on every Local API call
+unless <code>overrideAccess: true</code> is passed. With no <code>user</code> and no <code>req</code>, the call runs as an
+anonymous visitor. (This differs from Payload, which skips access in the Local API by default.)</p>
+<p><strong><code>where</code></strong> (Payload-compatible shape):</p>
+<pre><code class="language-js">{
+  and: [
+    { _status: { equals: 'published' } },
+    { or: [{ title: { like: 'water' } }, { 'seo.title': { like: 'water' } }] },
+    { publishedAt: { less_than_equal: new Date().toISOString() } },
+    { relatedProducts: { in: [id1, id2] } },
+    { 'author.name': { equals: 'Sara' } }          // one hop across a hasOne relationship
+  ]
+}
+</code></pre>
+<p>Operators: <code>equals</code>, <code>not_equals</code>, <code>in</code>, <code>not_in</code>, <code>like</code> (case-insensitive substring),
+<code>contains</code> (for <code>hasMany</code>), <code>greater_than</code>, <code>greater_than_equal</code>, <code>less_than</code>, <code>less_than_equal</code>,
+<code>exists</code>. Sort: <code>'-publishedAt'</code> or <code>['-publishedAt', 'title']</code>. <code>select: { title: true, slug: true }</code>. <code>limit: 0</code> with <code>pagination: false</code> returns everything (Local API only; REST caps
+<code>limit</code>).</p>
+<hr />
+<h2 id="7-rest-api">7. REST API</h2>
+<p>Mounted at <code>routes.api</code> (default <code>/api</code>). Same operations, same access control: the user comes
+from the session cookie or an <code>Authorization: users API-Key &lt;key&gt;</code> header.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Method &amp; path</th>
+  <th>Operation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>GET /api/:collection</code></td>
+  <td><code>find</code> (query: <code>where</code>, <code>sort</code>, <code>limit</code>, <code>page</code>, <code>depth</code>, <code>select</code>, <code>locale</code>, <code>fallback-locale</code>, <code>draft</code>)</td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/count</code></td>
+  <td><code>count</code></td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/:id</code></td>
+  <td><code>findByID</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/:collection</code></td>
+  <td><code>create</code> (JSON, or <code>multipart/form-data</code> for uploads: <code>file</code> + <code>_payload</code> JSON)</td>
+</tr>
+<tr>
+  <td><code>PATCH /api/:collection/:id</code></td>
+  <td><code>update</code></td>
+</tr>
+<tr>
+  <td><code>DELETE /api/:collection/:id</code></td>
+  <td><code>delete</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/:collection/:id/publish?locale=en</code> · <code>…/unpublish?locale=en</code></td>
+  <td>publish / unpublish one language (<code>locale=all</code> for every language)</td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/versions</code> · <code>GET …/versions/:id</code> · <code>POST …/versions/:id</code></td>
+  <td>list / read / restore versions</td>
+</tr>
+<tr>
+  <td><code>GET /api/globals/:slug</code> · <code>POST /api/globals/:slug</code></td>
+  <td><code>findGlobal</code> / <code>updateGlobal</code></td>
+</tr>
+<tr>
+  <td><code>GET /api/globals/:slug/versions</code> …</td>
+  <td>global versions</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/login</code> (<code>:auth</code> = an auth collection, e.g. <code>users</code>) · <code>/logout</code> · <code>GET /api/:auth/me</code></td>
+  <td>session login/logout/current user</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/forgot-password</code> · <code>/reset-password</code> · <code>/first-register</code></td>
+  <td>password reset, first admin</td>
+</tr>
+<tr>
+  <td><code>GET /api/:upload/file/:filename</code></td>
+  <td>serve a stored file (honours the collection's read access)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Query strings use bracket notation (<code>?where[slug][equals]=hello&amp;depth=0</code>), parsed by a small
+built-in parser that refuses <code>__proto__</code>/<code>constructor</code>/<code>prototype</code> keys and limits nesting depth.
+<code>?where=&lt;url-encoded JSON&gt;</code> is accepted too. REST caps <code>limit</code> (default max 100) and <code>depth</code>
+(<code>maxDepth</code>). Responses are JSON; errors are <code>{ errors: [{ message, path? }] }</code>.</p>
+<p>CORS: off by default (same-origin app). <code>cors: ['https://other.example']</code> enables it for listed
+origins, never <code>*</code> with credentials.</p>
+<p>Bulk update/delete by <code>where</code> is <strong>not</strong> in v1.</p>
+<hr />
+<h2 id="8-admin-panel">8. Admin panel</h2>
+<h3 id="81-mounting-and-routing">8.1 Mounting and routing</h3>
+<p>The admin panel is an ordinary SvelteKit page at <code>src/routes/(cms)/admin/[...path]</code>. The exported
+<code>load</code> parses <code>params.path</code> into a view:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>URL</th>
+  <th>View</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>/admin</code></td>
+  <td>dashboard (collections, globals, recent changes)</td>
+</tr>
+<tr>
+  <td><code>/admin/login</code>, <code>/logout</code>, <code>/forgot-password</code>, <code>/reset-password?token=…</code>, <code>/create-first-user</code></td>
+  <td>auth views</td>
+</tr>
+<tr>
+  <td><code>/admin/collections/:slug</code></td>
+  <td>list view (table; grid for upload collections = media library)</td>
+</tr>
+<tr>
+  <td><code>/admin/collections/:slug/create</code> · <code>/:id</code></td>
+  <td>edit view</td>
+</tr>
+<tr>
+  <td><code>/admin/collections/:slug/:id/versions</code> · <code>/versions/:versionId</code></td>
+  <td>history, compare, restore</td>
+</tr>
+<tr>
+  <td><code>/admin/globals/:slug</code> (+ <code>/versions</code>)</td>
+  <td>global edit view</td>
+</tr>
+<tr>
+  <td><code>/admin/account</code></td>
+  <td>own profile, password, API key, admin language</td>
+</tr>
+</tbody>
+</table></div>
+<p>So the panel gets SvelteKit's SSR, routing, link prefetching, focus management and route
+announcements for free, and it lives on the same origin as the site (which is what makes live
+preview simple). The admin code is only in the <code>/admin</code> chunk; site pages never load it. The rich
+text editor is imported dynamically in the edit view only.</p>
+<p>Data loading: <code>load</code> checks the session (<code>access.admin</code> on the user's collection), runs the
+Local API as that user, and returns the view's data plus the <strong>client config</strong>.</p>
+<p>Saving: form actions (<code>?/save</code>, <code>?/publish</code> (current language or all), <code>?/unpublish</code>, <code>?/delete</code>, <code>?/restore</code>,
+<code>?/validate</code>, <code>?/autosave</code>), always through <code>use:enhance</code>. The edit form posts the document as one
+JSON field, because nested arrays/blocks do not map cleanly to form fields. Simple forms (login,
+forgot password, delete confirmation) are plain HTML forms and work without JavaScript.
+SvelteKit's built-in origin check on form actions applies.</p>
+<h3 id="82-client-config">8.2 Client config</h3>
+<p><code>sanitizeForClient(config)</code> produces a JSON-safe copy: slugs, labels, field shapes, options,
+declarative conditions, admin settings, locales. It strips functions (<code>access</code>, <code>hooks</code>,
+<code>validate</code>, <code>defaultValue</code> functions), <code>db</code>, <code>email</code>, <code>secret</code>, <code>upload.storage</code>. It is computed
+once at startup. Per-request permissions (which collections/fields this user can read, create,
+update) are computed by evaluating access functions and sent alongside, so the UI hides or
+disables what the user cannot do (the server enforces it regardless).</p>
+<h3 id="83-components-and-state">8.3 Components and state</h3>
+<ul>
+<li><code>&lt;Admin&gt;</code> → shell (skip link, header with admin-language and content-locale switchers, nav,
+main) → the view component.</li>
+<li>Edit view: a single <code>$state</code> document object (deep reactive proxy); a recursive
+<code>&lt;FieldRenderer&gt;</code> picks the component for each field type from a registry (keeps a plugin
+system possible later). Errors are a <code>$state</code> map keyed by path (<code>layout.2.heading</code>).
+<code>$derived</code> tracks dirtiness; unsaved changes are protected by <code>beforeNavigate</code> and
+<code>beforeunload</code>.</li>
+<li>Validation feedback: built-in rules run instantly in the browser using the <strong>same pure
+validator functions</strong> the server uses (exported from <code>gluon-cms/client</code>). Custom <code>validate</code>
+functions run on the server, through a debounced <code>?/validate</code> action that runs the full
+server-side validation without saving. The save itself always validates on the server.</li>
+<li>Styling: plain component CSS with CSS custom properties for theming (colours, radius, font);
+no CSS framework is imposed on the host site. <strong>Logical properties only</strong> (<code>margin-inline-start</code>,
+<code>inset-inline-end</code>), so RTL works without a second stylesheet.</li>
+</ul>
+<h3 id="84-accessibility-wcag-21-aa-and-tablet-use">8.4 Accessibility (WCAG 2.1 AA) and tablet use</h3>
+<ul>
+<li>Landmarks, one <code>h1</code> per view, skip link, visible focus styles, colour tokens checked for 4.5:1
+contrast (3:1 for UI parts), no information by colour alone, <code>prefers-reduced-motion</code> respected.</li>
+<li>Dialogs use the native <code>&lt;dialog&gt;</code> element with <code>showModal()</code> (focus containment and <code>Esc</code> built
+in); popovers use the <code>popover</code> attribute.</li>
+<li>The relationship/upload picker is a combobox following the WAI-ARIA Authoring Practices pattern
+(built in-house, see §21).</li>
+<li>Arrays and blocks: every row has keyboard-operable &quot;move up&quot;, &quot;move down&quot;, &quot;duplicate&quot;,
+&quot;remove&quot; buttons; drag-to-reorder (pointer events) is an extra, not the only way.</li>
+<li>Errors are linked to inputs with <code>aria-describedby</code> and <code>aria-invalid</code>; an error summary
+receives focus on a failed save.</li>
+<li>Shortcuts: <code>Ctrl/⌘+S</code> save. No single-key shortcuts (WCAG 2.1.4).</li>
+<li>Tablet: layouts reflow from 768 px; the sidebar collapses; touch targets ≥ 44×44 px; the live
+preview pane becomes a toggle below 1024 px.</li>
+<li>Checked automatically with axe-core in the Playwright tests, plus a manual keyboard pass per
+phase.</li>
+</ul>
+<h3 id="85-as-built-in-phase-3">8.5 As built in Phase 3</h3>
+<p><strong>SvelteKit 3.</strong> Apps import <code>src/lib</code> as <code>#lib/…</code> (a <code>package.json</code> <code>imports</code> entry) instead of
+<code>$lib</code>, the Kit config lives in <code>vite.config.js</code> (<code>sveltekit({ adapter })</code>), and environment
+variables come from <code>$app/env/private</code> when declared with <code>defineEnvVars</code>. Gluon itself uses
+<code>$app/state</code>, <code>$app/forms</code> (<code>enhance</code>), <code>$app/navigation</code> (<code>goto</code>, <code>beforeNavigate</code>) and the
+<code>fail</code> / <code>redirect</code> / <code>isRedirect</code> helpers from <code>@sveltejs/kit</code>; it does not use remote functions
+(still experimental in 3.5).</p>
+<p><strong>adapter-node needs <code>ORIGIN</code>.</strong> SvelteKit compares a form post's <code>Origin</code> header with the URL it
+thinks it is serving. Behind adapter-node that URL comes from <code>ORIGIN</code> (or <code>PROTOCOL_HEADER</code> and
+<code>HOST_HEADER</code>); without it every admin form is refused with 403. Gluon's own origin check
+(<code>checkOrigin</code>) also runs in development, where SvelteKit's does not.</p>
+<p>Differences from §8.1–8.4:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Design</th>
+  <th>As built</th>
+  <th>Why / when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>/admin/reset-password?token=…</code></td>
+  <td><code>/admin/reset/:token</code></td>
+  <td>The token is not in a query string that tools log as &quot;parameters&quot;; same reset email link format as the REST API</td>
+</tr>
+<tr>
+  <td><code>/admin/logout</code> route</td>
+  <td><code>?/logout</code> form action (a POST)</td>
+  <td>Signing out by GET can be triggered by any image tag on another site</td>
+</tr>
+<tr>
+  <td><code>?/validate</code> action for custom <code>validate</code> functions while typing</td>
+  <td>Not built; the browser runs the built-in rules, the server runs everything on save</td>
+  <td>Still not built after Phase 5 (autosave did not need it); later</td>
+</tr>
+<tr>
+  <td>Field components from a registry (plugin-ready)</td>
+  <td>A <code>switch</code> in <code>Field.svelte</code></td>
+  <td>The registry comes with the plugin work after v1; the switch is in one file</td>
+</tr>
+<tr>
+  <td>Dashboard shows recent changes</td>
+  <td>Cards per collection and global</td>
+  <td>Still not built after Phase 5; later, from the versions table</td>
+</tr>
+<tr>
+  <td>Admin-language switcher</td>
+  <td>English only; the interface text goes through <code>t()</code></td>
+  <td>Built in Phase 5 (§15.2)</td>
+</tr>
+<tr>
+  <td><code>.d.ts</code> via <code>@sveltejs/package</code></td>
+  <td>Source <code>.svelte</code> and <code>.js</code> are exported directly</td>
+  <td>Packaging was done in Phase 6: §17.1</td>
+</tr>
+<tr>
+  <td>End-to-end tests also run on Bun</td>
+  <td>Node only</td>
+  <td>Bun is not installed here; the CI e2e job uses Node 24</td>
+</tr>
+</tbody>
+</table></div>
+<p>Other Phase 3 decisions:</p>
+<ul>
+<li><strong>Edit forms need JavaScript.</strong> The document is posted as one JSON field so arrays, groups and
+conditional fields round-trip exactly. Sign-in, password reset and sign-out work without it.</li>
+<li><strong>List filters are AND-only</strong>, in the URL (<code>where[field][op]=value</code>, at most 20), so every list
+can be bookmarked and shared. OR filters are possible through the REST API.</li>
+<li><strong>Field permissions inside arrays and blocks</strong> are evaluated once per field with the whole
+document, not once per row. Per-row rules are still enforced by the server on save.</li>
+<li><strong>Account tools:</strong> API keys and &quot;sign out other sessions&quot; live on <code>/admin/account</code>; unlocking an
+account and signing out all of another user's sessions live on that user's edit page, for
+users with update access to it.</li>
+<li><strong><code>gluon-cms/client</code></strong> exists from Phase 3 with the shared validators, conditions and
+<code>slugify</code>; rich-text rendering, images and live preview join it in Phases 4–5.</li>
+</ul>
+<hr />
+<h2 id="9-auth-and-sessions">9. Auth and sessions</h2>
+<h3 id="91-users-and-roles">9.1 Users and roles</h3>
+<p>Any collection with <code>auth: true</code> is an auth collection; <code>admin.user</code> names the one that may log
+into the admin panel. Roles are an ordinary <code>select</code> field with <code>hasMany</code> (as in the <code>Users</code>
+example), so access functions read <code>user.roles</code>. Gluon adds helpers, not a role engine. On an empty
+database, <code>/admin</code> sends you to <strong>create-first-user</strong>, which creates the first user with every
+role listed in the <code>roles</code> field's options; that route then stops working.</p>
+<h3 id="92-passwords">9.2 Passwords</h3>
+<ul>
+<li><code>scrypt</code> from <code>node:crypto</code>, OWASP parameters (N=2¹⁷, r=8, p=1, 16-byte salt, 64-byte key).</li>
+<li>Stored as <code>$scrypt$n=131072,r=8,p=1$&lt;salt&gt;$&lt;hash&gt;</code>. Parameters are read from the stored value, so
+they can be raised later; a successful login re-hashes when the stored parameters are older.</li>
+<li>Comparison with <code>crypto.timingSafeEqual</code>. For unknown emails Gluon still hashes a dummy password,
+so response time does not reveal whether the account exists.</li>
+<li>Hashing is memory-heavy (128 MiB each), so a small semaphore limits concurrent hashes (default 4)
+to bound memory and blunt denial-of-service.</li>
+<li>Policy: min length 12 (configurable), max 256; no composition rules (NIST 800-63B).</li>
+</ul>
+<h3 id="93-sessions">9.3 Sessions</h3>
+<ul>
+<li>On login: 32 random bytes → base64url token. The database stores only
+<code>HMAC-SHA256(secret, token)</code> (plain SHA-256 when there is no secret, development only) in
+<code>_gluon_sessions</code> (<code>id</code>, <code>user_id</code>, <code>collection</code>, <code>expires_at</code>, <code>created_at</code>, <code>last_used_at</code>,
+<code>user_agent</code>). A stolen database copy does not contain usable sessions.</li>
+<li>Cookie: <code>__Host-gluon_session</code> in production (<code>Secure</code>, <code>Path=/</code>, no <code>Domain</code>), <code>HttpOnly</code>,
+<code>SameSite=Lax</code>. In dev over plain <code>http://localhost</code> the name drops the <code>__Host-</code> prefix.</li>
+<li>Sliding expiry: idle lifetime <code>tokenExpiration</code> (default 7 days), extended when less than half
+remains; absolute maximum 30 days.</li>
+<li>A new session on every login (no fixation). Logout deletes the row. Resetting a password
+deletes <strong>all</strong> of that user's sessions; changing it while signed in deletes all <em>other</em>
+sessions and keeps the one that made the change. Admins revoking another user's sessions comes
+with the admin account views (Phase 3).</li>
+<li>The token is only ever in the cookie: the login response body does not contain it.</li>
+<li><code>cms.handle</code> only queries sessions when the cookie is present.</li>
+</ul>
+<h3 id="94-password-reset">9.4 Password reset</h3>
+<p><code>forgot-password</code> always answers &quot;if that account exists, we sent an email&quot; (no enumeration). The
+reset token is 32 random bytes; only its hash is stored, it expires after 1 hour and works once.
+Emails go through <code>config.email.send</code>.</p>
+<h3 id="95-api-keys">9.5 API keys</h3>
+<p>For REST clients outside the app. Generated from a signed-in session (REST now, the account view
+in Phase 3), shown once, stored as an HMAC like sessions in <code>_gluon_api_keys</code>, sent as
+<code>Authorization: users API-Key gk_&lt;token&gt;</code>; the collection in the header must match the key's. The
+request runs as that user, so the user's access rules apply. Keys can be revoked, and cannot be
+used to manage keys.</p>
+<hr />
+<h2 id="10-access-control">10. Access control</h2>
+<pre><code class="language-js">access: {
+  read:   (args) =&gt; boolean | Where,   // Where is ANDed into every query
+  create: (args) =&gt; boolean,
+  update: (args) =&gt; boolean | Where,
+  delete: (args) =&gt; boolean | Where,
+  admin:  (args) =&gt; boolean,           // auth collections only: may use the admin panel
+  readVersions: (args) =&gt; boolean | Where   // when versions are on; defaults to update
+}
+// args: { req, user, id?, data? }
+</code></pre>
+<p>Field level: <code>access: { read, create, update }</code>, returning booleans only.</p>
+<p>Defaults <strong>[decide]</strong>: collection and global operations default to &quot;logged-in user&quot; (<code>({ user }) =&gt; Boolean(user)</code>); field-level access defaults to allowed. So nothing is public until the config says
+so, which is why the example uses <code>anyone</code> and <code>publishedOrEditor</code> explicitly.</p>
+<p>Where it is enforced: in the operations, which are the only path to the database adapter apart from
+the raw <code>cms.db</code> escape hatch. A shared test suite runs the same access scenarios through the Local
+API, REST and admin form actions (§20).</p>
+<hr />
+<h2 id="11-hooks">11. Hooks</h2>
+<p>On collections: <code>beforeValidate</code>, <code>beforeChange</code>, <code>afterChange</code>, <code>beforeDelete</code>, <code>afterDelete</code>,
+<code>afterRead</code>. On globals: the same minus the delete hooks. Each is an array of functions that run
+in order, may be async, and receive:</p>
+<pre><code class="language-js">{ data, originalDoc, doc, operation /* 'create'|'update'|'read'|'delete' */, req, collection | global, context }
+</code></pre>
+<p><code>before*</code> hooks may return modified <code>data</code> (returning <code>undefined</code> keeps it). Throwing a
+<code>ValidationError</code> from <code>beforeValidate</code>/<code>beforeChange</code> produces field errors; any other throw aborts
+the operation and rolls back. <code>req.context</code> is shared across the whole operation tree, e.g. to stop
+an <code>afterChange</code> hook that updates the same document from looping
+(<code>if (req.context.skipSync) return</code>).</p>
+<p>Field-level hooks are not in v1 (the brief asks for collection/global hooks); the hook runner is
+written so they can be added without changing the operations.</p>
+<hr />
+<h2 id="12-media-uploads">12. Media uploads</h2>
+<ul>
+<li>Any collection with <code>upload: {...}</code> is an upload collection. Gluon adds <code>filename</code>, <code>mimeType</code>,
+<code>filesize</code>, <code>width</code>, <code>height</code>, <code>focalX</code>, <code>focalY</code> (0–100, default 50), <code>sizes</code> (JSON:
+<code>{ thumbnail: { filename, width, height, mimeType, filesize }, … }</code>), <code>placeholder</code>, and <code>url</code>
+(computed on read).</li>
+<li>Upload flow: multipart request → <strong>checks</strong> (size limit while streaming; MIME type from the
+file's <strong>magic bytes</strong>, not the client's claim or extension, against the collection's
+<code>mimeTypes</code> allowlist) → filename sanitized and made unique → <code>sharp</code> pipeline (auto-orient,
+<strong>strip EXIF/GPS metadata</strong>, <code>limitInputPixels</code> against decompression bombs) → original plus each
+configured size, plus extra formats → stored via the storage adapter → document created. Files
+written before a failed database write are deleted.</li>
+<li><strong>Focal point</strong>: editors click or use arrow keys on the image in the admin panel. Sizes with both
+<code>width</code> and <code>height</code> are cropped around the focal point (resize to cover, then <code>extract</code> a
+window centred on the point, clamped to the edges). Changing the focal point regenerates the
+cropped sizes. Sites can also use <code>object-position: {focalX}% {focalY}%</code> for CSS crops.</li>
+<li><code>srcset</code>: <code>gluon-cms/client</code> exports <code>srcset(media, { format: 'webp' })</code> and an <code>&lt;Image&gt;</code>
+component (<code>srcset</code>, <code>sizes</code>, <code>width</code>/<code>height</code> to prevent layout shift, blurred placeholder,
+<code>loading=&quot;lazy&quot;</code> unless <code>priority</code>).</li>
+<li>If <code>sharp</code> is not installed, uploads still work without resizing; the server logs a warning once (as built: the admin panel does not show one yet).</li>
+</ul>
+<p><strong>As built (Phase 4)</strong> — where the implementation differs from or settles the plan above:</p>
+<ul>
+<li><strong>One output format per size</strong>, not extra formats: <code>format: 'webp'</code> (default), <code>'avif'</code>,
+<code>'jpeg'</code>, <code>'png'</code> or <code>'original'</code>. Every browser Gluon's admin supports shows WebP, and one
+format halves storage and keeps <code>srcset</code> simple. More formats can be added later as an option.</li>
+<li><strong>Names</strong>: the original is <code>&lt;safe-name&gt;.&lt;ext&gt;</code> (<code>-1</code>, <code>-2</code> added until unique; the storage
+adapter refuses to overwrite). Sizes are <code>&lt;original stem&gt;-&lt;size&gt;-&lt;8 hex of the content hash&gt;.&lt;ext&gt;</code>, so a re-crop gives new names and sizes can be cached as immutable.</li>
+<li><strong>Size limit</strong>: checked on the whole body (SvelteKit and the REST API read it with a cap of
+<code>maxFileSize</code> + 1 MiB) rather than while streaming to disk; files are at most tens of MB.</li>
+<li><strong>Types</strong>: JPEG, PNG, GIF, WebP, AVIF, SVG and PDF are recognised by content. <code>image/*</code> means the
+raster types. GIFs are stored as uploaded (no EXIF; re-encoding would lose quality).</li>
+<li><strong>Files and transactions</strong>: files are written before the database transaction and deleted if it
+rolls back; replaced or deleted files are removed only after the commit
+(<code>afterCommit</code>/<code>onRollback</code> on the request's transaction).</li>
+<li><strong>Serving</strong>: a user who may not read the document gets <code>404</code>, not <code>403</code>. The <code>&lt;Image&gt;</code> component
+is in <code>gluon-cms/components</code> (Svelte files cannot live in the browser-safe <code>gluon-cms/client</code>
+entry, which only has the <code>srcset()</code> helper); it has no <code>priority</code> prop, use
+<code>loading=&quot;eager&quot; fetchpriority=&quot;high&quot;</code>. The blurred placeholder is stored but not yet used by
+<code>&lt;Image&gt;</code>.</li>
+<li><strong>Builds</strong>: <code>createCMS(config, { building })</code> opens the database lazily while SvelteKit builds,
+because route modules that import the CMS are evaluated during <code>vite build</code>.</li>
+</ul>
+<p><strong>Storage adapter interface</strong> (as built; the optional members are described in
+<a href="media.html#writing-a-storage-adapter">media.md</a>):</p>
+<pre><code class="language-js">/** @typedef {Object} StorageAdapter
+ * @property {string} name
+ * @property {(args: { key: string, body: Uint8Array, contentType: string, cacheControl?: string,
+ *   contentDisposition?: string, overwrite?: boolean }) =&gt; Promise&lt;void&gt;} put   // EEXIST when taken
+ * @property {(key: string, range?: { start: number, end: number }) =&gt; Promise&lt;{ body: ReadableStream,
+ *   size: number, totalSize: number, etag: string | null, lastModified: Date | null } | null&gt;} get
+ * @property {(key: string) =&gt; Promise&lt;boolean&gt;} has
+ * @property {(key: string) =&gt; Promise&lt;void&gt;} delete
+ * @property {(key: string) =&gt; string | null} [publicURL]   // link there and skip the app
+ * @property {(key: string) =&gt; Promise&lt;{ totalSize: number, etag: string | null, lastModified: Date | null } | null&gt;} [stat]
+ * @property {(args: { prefix: string }) =&gt; AsyncIterable&lt;{ key: string, size: number }&gt;} [list]
+ * @property {string} [location]   // the place, without secrets
+ * @property {() =&gt; void} [prepare]   // throws on missing settings
+ */
+</code></pre>
+<p><code>s3Storage(options)</code> from <code>@gluon-cms/storage-s3</code> implements all of it with <code>fetch</code> and AWS
+Signature Version 4. The bucket can stay private: Gluon serves the files, so the rules below apply.
+With <code>publicURL</code> they do not. See <a href="media.html#s3-compatible-storage">media.md</a>.</p>
+<p><code>localDiskStorage({ dir })</code> writes outside <code>static/</code> and serves files through
+<code>/api/&lt;collection&gt;/file/&lt;filename&gt;</code>, applying the collection's read access, with <code>ETag</code>,
+<code>Cache-Control</code>, range requests, <code>X-Content-Type-Options: nosniff</code>, and <code>Content-Disposition: attachment</code> for non-image types. <strong>SVG is not in any default allowlist</strong>: SVG can carry scripts. If
+a site enables it, Gluon serves SVGs with <code>Content-Security-Policy: sandbox</code>.</p>
+<hr />
+<h2 id="13-rich-text-blocks-and-relationships">13. Rich text, blocks and relationships</h2>
+<p><strong>Rich text</strong> (decided 2026-12-18): the editor is Tiptap 3 (on ProseMirror), loaded only in the admin
+edit view. Storage is ProseMirror JSON (<code>{ type: 'doc', content: [...] }</code>). Enabled features come
+from the field's <code>features</code> option (headings levels, bold/italic/underline/strike, lists, quote,
+links, internal links to documents, inline uploads, horizontal rule). Tables and embedded media (video, maps) are not in v1; Tiptap has extensions
+for both, so they can be added as new <code>features</code> later without changing stored content. Gluon validates
+incoming rich text against that schema on the server, so the API cannot store node types the
+field does not allow, and link <code>href</code>s are restricted to <code>http(s):</code>, <code>mailto:</code>, <code>tel:</code> and
+relative URLs (no <code>javascript:</code>).</p>
+<p>Rendering: <code>&lt;RichText value={doc.body} internalHref={…} /&gt;</code> from <code>gluon-cms/components</code>
+walks the JSON and renders Svelte elements, so there is <strong>no <code>{@html}</code> and no HTML sanitiser
+needed</strong>. <code>richTextToHTML()</code> (escaped) and <code>richTextToPlainText()</code> (excerpts, search, meta
+descriptions) are in <code>gluon-cms/client</code>. Internal links and inline uploads are relationships:
+mirrored in <code>_rels</code> (path <code>&lt;field&gt;#richText</code>) and populated by <code>depth</code>.</p>
+<p><strong>As built (Phase 4):</strong></p>
+<ul>
+<li>The stored format uses Tiptap's names: marks <code>bold</code>, <code>italic</code>, <code>underline</code>, <code>strike</code>, <code>code</code>,
+<code>link {href, newTab}</code>, <code>internalLink {relationTo, value, newTab}</code>; nodes <code>paragraph</code>,
+<code>heading {level}</code>, <code>bulletList</code>, <code>orderedList {start}</code>, <code>listItem</code>, <code>blockquote</code>,
+<code>horizontalRule</code>, <code>hardBreak</code>, <code>upload {relationTo, value}</code>. Everything is rebuilt on save
+keeping only known attributes; limits are 24 levels of nesting, 50,000 nodes and 1,000,000
+characters.</li>
+<li>Customising rendering is by an <code>upload</code> snippet and an <code>internalHref</code> function rather than a
+<code>components</code> map; a map can be added when blocks inside rich text arrive.</li>
+<li>Deleting a linked document turns its links into plain text and removes embedded files, in
+every language and inside arrays and blocks.</li>
+<li>The editor's toolbar is one Tab stop (roving tabindex); dialogs close before the editor command
+runs, because the page is inert while a modal is open.</li>
+</ul>
+<p>RTL in rich text: each block-level node gets <code>dir=&quot;auto&quot;</code> in the editor and output, so mixed
+Arabic/English paragraphs lay out correctly; the editor's own <code>dir</code> follows the content locale.</p>
+<p><strong>Blocks</strong>: a <code>blocks</code> field holds an array of <code>{ id, blockType, blockName?, ...fields }</code>.
+Admin: &quot;Add block&quot; opens a dialog listing block types (label, optional image, description);
+each block is a collapsible row with the same keyboard reordering as arrays. Site: render with a
+component map, so the CMS owns composition and the site owns presentation:</p>
+<pre><code class="language-svelte">&lt;script&gt;
+  import Hero from '#lib/blocks/Hero.svelte';
+  import ProductGrid from '#lib/blocks/ProductGrid.svelte';
+  const registry = { hero: Hero, productGrid: ProductGrid /* … */ };
+  let { blocks } = $props();
+&lt;/script&gt;
+
+{#each blocks as block (block.id)}
+  {@const Block = registry[block.blockType]}
+  {#if Block}&lt;Block {...block} /&gt;{/if}
+{/each}
+</code></pre>
+<p><strong>Relationships</strong>: stored as ID (single target) or <code>{ relationTo, value }</code> (polymorphic).
+With <code>depth ≥ 1</code> the ID is replaced by the document. <code>filterOptions</code> (a <code>Where</code> or a function
+returning one) limits what the picker offers and what validation accepts.</p>
+<p><strong>As built (Phase 4):</strong> the picker is an ARIA 1.2 combobox that searches the target's
+<code>listSearchableFields</code> through a <code>search</code> form action (12 results a page, &quot;Show more&quot;); the
+function form of <code>filterOptions</code> receives <code>{ relationTo, data, siblingData, user, req }</code> and may
+return <code>true</code> (anything) or <code>false</code> (nothing). Validation checks the chosen ids with one <code>count</code>
+per collection, ignoring read access (the rule is about what may be linked, not who can see it).
+Upload fields offer <strong>Upload new</strong> (a create form in a dialog). Blocks reuse the array row editor;
+the block chooser is a dialog with each block's label and <code>admin.description</code> (no images yet).</p>
+<hr />
+<h2 id="14-drafts-and-versions">14. Drafts and versions</h2>
+<p>Config: <code>versions: true</code> (history only) or <code>versions: { drafts: true | { autosave }, maxPerDoc }</code>.</p>
+<p><strong>Editors publish one language at a time</strong> (decided 2026-12-18). On a localized site, every
+document with drafts has a publication status <strong>per locale</strong>: English can be live while Arabic is
+still a draft, and vice versa.</p>
+<h3 id="141-storage">14.1 Storage</h3>
+<ul>
+<li><strong>Main table + <code>&lt;slug&gt;_locales</code> = the published state.</strong> The main row holds the published
+values of shared (non-localized) fields. Each <code>&lt;slug&gt;_locales</code> row holds one locale's published
+localized values <strong>and that locale's <code>_status</code></strong> (<code>draft</code> | <code>published</code>) plus
+<code>_published_at</code>. With drafts and localization on, the locales table always exists, even for a
+collection with no localized fields, because it carries the per-locale status.</li>
+<li>A document that has never been published still has a main row (so relationships can point at
+it) and locale rows with <code>_status = 'draft'</code>.</li>
+<li><strong><code>_&lt;slug&gt;_v</code> = every saved version</strong> as a full JSON snapshot of all locales, with <code>status</code>,
+<code>published_locale</code> (which locale a publish was for), <code>autosave</code> and a <code>latest</code> flag. With drafts
+on, <em>every</em> save writes a version; autosaves update the latest autosave version in place instead
+of piling up rows.</li>
+<li>Sites without localization keep a single <code>_status</code> on the main row; everything below then
+applies with one locale.</li>
+</ul>
+<h3 id="142-reads">14.2 Reads</h3>
+<ul>
+<li><strong>Published mode</strong> (default, and always for the public): reads the main table joined to the
+locale row of the requested locale, and Gluon adds &quot;<code>_status = 'published'</code> <strong>in that locale</strong>&quot;
+automatically. So <code>/ar/insights/x</code> is a 404 until the Arabic version is published, even if the
+English one is live, and public pages can never see a draft, even if an access function is
+careless. In access functions and <code>where</code>, <code>_status</code> always means the status in the query's
+locale, so <code>{ _status: { equals: 'published' } }</code> keeps working.</li>
+<li>Field fallback (<code>fallback: true</code>) only fills <strong>empty fields of a published locale</strong> from the
+default locale. It never shows English content under an unpublished Arabic version. (A
+<code>localization.fallbackUnpublished: true</code> option could allow that later; it is off and not in v1.)</li>
+<li><strong>Draft mode</strong> (<code>draft: true</code>, which requires the <code>readVersions</code>/update permission): reads the
+latest version of each document. The same <code>where</code>/<code>sort</code> is compiled against the JSON in the
+versions table, so the admin list view and preview show and filter on draft values.</li>
+<li><code>locale: 'all'</code> returns <code>_localeStatus: { en: 'published', ar: 'draft' }</code>.</li>
+</ul>
+<h3 id="143-writes">14.3 Writes</h3>
+<ul>
+<li><strong>Save draft</strong>: validation skips <code>required</code>, so unfinished work can be saved; types, min/max and
+custom validators still run. The published state is untouched.</li>
+<li><strong>Publish a locale</strong> (<code>cms.publish({ collection, id, locale: 'en' })</code>): takes the latest draft
+and runs full validation on the <strong>shared fields plus that locale's localized fields</strong> (so
+<code>required</code> on a localized field means &quot;required in the language being published&quot;). It then
+writes the shared fields to the main row, that locale's values to its locale row,
+sets that locale's <code>_status = 'published'</code>, replaces the matching <code>_rels</code> rows (shared and that
+locale only) and adds a version row with <code>published_locale = 'en'</code>. Other locales' published
+values are not touched.</li>
+<li><strong>Publish all</strong> (<code>locale: 'all'</code>): the same for every locale in one transaction.</li>
+<li><strong>Shared fields are shared.</strong> Publishing English also publishes the current draft of
+non-localized fields (slug, images, related products…), which the live Arabic page uses too.
+When an editor publishes one locale and shared fields have changed while another locale is
+live, the admin lists those fields in the confirmation dialog (&quot;These changes will also appear
+on the Arabic page: Hero image, Related products&quot;).</li>
+<li><strong>Unpublish</strong> a locale or all: that locale's <code>_status = 'draft'</code> (keeps the data, hides it).</li>
+<li><strong>Restore</strong>: copies an old snapshot into a new draft; publishing it is a separate step.</li>
+<li><strong>History view</strong>: list with author, date and status (&quot;Published · English&quot;); side-by-side field
+diff of any two versions.</li>
+<li>Old versions beyond <code>maxPerDoc</code> are pruned (versions that are currently published in any locale
+are never pruned).</li>
+</ul>
+<h3 id="144-admin-panel">14.4 Admin panel</h3>
+<ul>
+<li>The edit view header shows a status chip per language (Draft, Published, or Changed =
+published with newer draft edits) and a <strong>Publish ‹current language›</strong> button, with &quot;Publish all
+languages&quot; and &quot;Unpublish&quot; in its menu.</li>
+<li>List views show the per-language status as a column and can filter on it.</li>
+<li>Live preview always shows the draft in the language being edited.</li>
+</ul>
+<h3 id="145-as-built-in-phase-5">14.5 As built in Phase 5</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Design</th>
+  <th>As built</th>
+  <th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Main tables hold the published state; drafts read from JSON in the versions table</td>
+  <td><strong>Main tables hold the latest state (drafts included)</strong>; a published copy (<code>&lt;table&gt;_published</code>, <code>_published_locales</code>, <code>_published_rels</code>, same columns and indexes) holds what is live, one locale row per published language</td>
+  <td>Draft reads, the admin list, <code>where</code>, sorting and relationships reuse the normal query compiler instead of a second one over JSON. Public reads switch tables, so they still cannot reach a draft whatever an access function returns.</td>
+</tr>
+<tr>
+  <td><code>_&lt;slug&gt;_v</code> with a <code>latest</code> flag</td>
+  <td><code>_&lt;table&gt;_versions</code>: snapshot (all locales), <code>status</code>, <code>published_locale</code>, <code>autosave</code>, author</td>
+  <td>Latest state is the main table, so no flag is needed.</td>
+</tr>
+<tr>
+  <td><code>_localeStatus</code> with <code>locale: 'all'</code></td>
+  <td><code>_status</code> becomes <code>{ en, ar }</code> with <code>locale: 'all'</code>; draft reads add <code>_changed</code></td>
+  <td>One name for one concept.</td>
+</tr>
+<tr>
+  <td><code>readVersions</code></td>
+  <td>Built; defaults to the <code>update</code> rule. Asking for <code>draft: true</code> without it is <code>Forbidden</code>; a nested or inherited draft read (preview, relationships) falls back to published quietly</td>
+  <td>An explicit request should fail loudly; preview should never break a page.</td>
+</tr>
+<tr>
+  <td>History: diff of any two versions</td>
+  <td>A version against the current draft, built from access-checked reads (field <code>read</code> rules apply) and only for versions of the document in the URL</td>
+  <td>Enough for &quot;what did this change&quot;; comparing two old versions can come later.</td>
+</tr>
+<tr>
+  <td>Restore</td>
+  <td>Replaces the whole draft (every language) with the snapshot; does not publish; skips <code>beforeValidate</code>/<code>beforeChange</code>; links to deleted documents are dropped</td>
+  <td>A version is a whole-document snapshot. Restoring one language at a time is a possible refinement.</td>
+</tr>
+<tr>
+  <td>Unpublish</td>
+  <td>Not recorded as a version</td>
+  <td>It changes no content.</td>
+</tr>
+<tr>
+  <td>Unique values</td>
+  <td>Checked against latest drafts, and again at publish against the published copy (its own unique index, reported on the field)</td>
+  <td></td>
+</tr>
+<tr>
+  <td><code>_status</code> filter in draft mode</td>
+  <td>Implemented by loading the published ids first</td>
+  <td>Simple; slow only for very large collections.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h3 id="146-trash-added-later">14.6 Trash (added later)</h3>
+<p>Collections with <code>trash</code> have a <code>deleted_at</code> column, set on the draft (main) row only, which is the
+single truth: reads of the published copy check it with a subquery on the main table, so a publish
+that commits just after a move to the trash cannot put a document back on the site. Database reads
+exclude trashed rows unless asked, so a caller that forgets is safe. Moving to the trash keeps
+versions, links and files; permanent deletion removes them. See <a href="config.html#trash">config.md</a>.</p>
+<h3 id="147-scheduled-publishing-added-later">14.7 Scheduled publishing (added later)</h3>
+<p><code>versions.drafts.schedule</code> adds <code>_gluon_schedules</code>, at most one row per document, language and
+action. The app looks for due rows on an unreferenced timer (<code>scheduler</code>), or <code>gluon schedule:run</code>
+does. No lock or leader is needed: each entry runs in one transaction that first deletes its row,
+on condition that its date is the one read and it has not failed, and then publishes. Of several
+servers only one gets the row; an error rolls the delete back with the publish, and the failure is
+then recorded under the same condition. The publish reads the latest draft at that moment and runs
+with no user. See <a href="drafts.html#scheduled-publishing">drafts.md</a>.</p>
+<h3 id="148-built-in-search-added-later">14.8 Built-in search (added later)</h3>
+<p>Collections with <code>search</code> share one table, <code>_gluon_search</code>: a row per document, language and stage
+(draft tables and published copy) holding the title and text already folded (capitals, accents,
+Arabic letter forms). It is written in the transaction of the write, so it never lags. A query is
+<code>like</code> on those two columns, so SQLite and Postgres behave the same and nothing needs installing; the
+price is a scan, and no typo tolerance. Ranking is computed in SQL over all collections at once. The
+index only narrows a read that already carries access control, drafts, published languages and trash,
+and fields that are hidden or read-restricted are never put in it. A full rebuild runs one document per
+transaction, at start when the settings changed or by <code>gluon search:reindex</code>. See
+<a href="search.html">search.md</a>.</p>
+<h3 id="149-media-folders-added-later">14.9 Media folders (added later)</h3>
+<p><code>upload.folders</code> adds an ordinary collection, <code>&lt;slug&gt;-folders</code> (hidden in the panel's navigation), and a
+relationship <code>folder</code> on the upload collection, so migrations, backups, types, the audit log and the APIs
+need no code of their own. The rules (names, nesting, depth) are built-in hooks on that collection. They
+read all its folders under a named lock, so two simultaneous changes cannot break a rule together.
+<code>folder</code> is never populated: a file may be public while its folder is not. Deleting a folder deletes the
+contents in one transaction through the normal delete of each file, so hooks, trash, search and stored
+files behave as always; the caller must state the totals, which are compared inside the transaction. A
+file added after the count is not deleted: the foreign key empties its <code>folder</code>. See
+<a href="media.html#folders">media.md</a>.</p>
+<h2 id="15-localization-and-right-to-left">15. Localization and right-to-left</h2>
+<h3 id="151-content-localization">15.1 Content localization</h3>
+<ul>
+<li><code>localization.locales</code> lists content locales with <code>dir</code>. A field with <code>localized: true</code> stores
+one value per locale in the <code>&lt;slug&gt;_locales</code> table (localized arrays, blocks and rich text are
+JSON columns in that table).</li>
+<li>v1 rule: <code>localized</code> is set on <strong>top-level fields</strong> (including whole <code>array</code>/<code>blocks</code>/<code>group</code>
+fields), not on fields nested inside arrays or blocks. Localizing the whole <code>layout</code> is the
+common pattern anyway, and it lets the Arabic page have a different block structure from the
+English one.</li>
+<li>Reads: <code>locale: 'ar'</code> returns Arabic values, with fallback to <code>defaultLocale</code> when empty and
+<code>fallback</code> is on. <code>locale: 'all'</code> returns <code>{ en, ar }</code> per localized field.</li>
+<li>Writes: <code>update({ locale: 'ar', data })</code> writes only the Arabic values of localized fields and
+the shared value of non-localized ones.</li>
+<li><code>required</code> on a localized field is checked for the locale being published (§14.3); publishing
+all locales requires it in every locale. (Collections without drafts check it for the locale
+being saved.)</li>
+</ul>
+<h3 id="152-rtl-in-the-admin-panel">15.2 RTL in the admin panel</h3>
+<ul>
+<li><strong>Admin interface language</strong> (<code>en</code>/<code>ar</code>, per-user preference) sets <code>&lt;html lang dir&gt;</code> for the
+whole panel; all chrome strings ship in English and Arabic.</li>
+<li><strong>Content locale</strong> (switcher in the edit view) sets <code>lang</code> and <code>dir</code> on each <em>localized</em> input,
+so an editor working in the English interface types Arabic into right-to-left fields.
+Non-localized text inputs use <code>dir=&quot;auto&quot;</code>.</li>
+<li>CSS uses logical properties throughout; direction-dependent icons (chevrons, arrows) flip via
+<code>:dir(rtl)</code>; tables, the sidebar and the live preview pane mirror.</li>
+<li>Dates and numbers use <code>Intl</code> with the admin language and <strong>Western digits (0–9) everywhere</strong>
+(decided 2026-12-18): Gluon formats with <code>numberingSystem: 'latn'</code> (e.g. <code>ar-u-nu-latn</code>), in the
+admin and in the <code>gluon-cms/client</code> date/number helpers used by sites.</li>
+<li>A system font stack with Arabic fallbacks (no remote fonts by default, for privacy and speed).</li>
+</ul>
+<p><strong>As built (Phase 5):</strong></p>
+<ul>
+<li>The interface language is a cookie (<code>gluon_admin_lang</code>, admin path only, one year), with
+<code>admin.language</code> as the default, rather than a field on the user: it also works on the sign-in
+pages, and needs no schema change.</li>
+<li>The current language is module state in <code>ui/i18n.js</code>, set by <code>Admin.svelte</code> before its children
+render. This relies on Svelte's synchronous server rendering; if Svelte's asynchronous SSR is
+adopted, this must move to context.</li>
+<li>Gluon's own server messages (validation, sign-in, errors) are translated in the panel by
+matching the English text (<code>ui/messages-ar.js</code>: exact strings and patterns), so the core and
+the APIs stay English. Messages from site code are shown as written.</li>
+<li>Labels written only in English are isolated in the Arabic panel (<code>&lt;bdi&gt;</code>, or FSI/PDI marks
+inside translated strings) so punctuation does not jump sides.</li>
+<li>Rich text: paragraphs and headings are <code>dir=&quot;auto&quot;</code>; lists and quotes take the direction of
+their first strong character (a ProseMirror decoration in the editor, the same rule in
+<code>richTextToHTML</code> and <code>&lt;RichText&gt;</code>), so mixed English/Arabic content lays out the same in the
+editor and on the site. Tested in Chrome with Playwright (<code>rtl-editor.spec.js</code>).</li>
+</ul>
+<h3 id="153-rtl-on-the-site">15.3 RTL on the site</h3>
+<p><code>cms.handle</code> resolves the locale from the URL (<code>/ar/...</code>) by default, or from a
+<code>resolveLocale(event)</code> function you provide, and replaces <code>%gluon.lang%</code>/<code>%gluon.dir%</code> in
+<code>app.html</code>. The example site uses a <code>[[lang=locale]]</code> optional parameter with a param matcher.</p>
+<p><strong>URLs use the same slug in every language</strong> (decided 2026-12-18): <code>/insights/water-quality</code> and
+<code>/ar/insights/water-quality</code>. So <code>slug</code> is a shared (non-localized) unique field, <code>slugField()</code>
+fills it from the default-locale title and only allows lowercase Latin letters, digits and
+hyphens. This also makes <code>hreflang</code> alternate links and the language switcher trivial: same path,
+different prefix. Since the slug is shared, a slug change goes live with the next publish in any
+language (§14.3).</p>
+<p><strong>As built (Phase 5):</strong> the locale comes from the URL prefix only (<code>resolveLocale</code> is not built).
+<code>locals.locale</code> is set, and <code>locals.cms</code> reads default to it. In SvelteKit 3 the example's matcher
+is a Standard Schema object exported from <code>src/params.js</code> (named <code>lang</code> in <code>apps/dev</code>).</p>
+<hr />
+<h2 id="16-live-preview">16. Live preview</h2>
+<p>Approach: <strong>server-side refresh</strong> (the page re-runs its real <code>load</code> with draft data).</p>
+<ol>
+<li>The edit view (for collections listed in <code>admin.livePreview</code>) shows a resizable side panel with
+an <code>&lt;iframe&gt;</code> of <code>admin.preview({ doc, locale })</code>, plus breakpoint presets.</li>
+<li>As the editor types, the form <strong>autosaves a draft</strong> (debounced, default 800 ms; the
+<code>autosave</code> version is updated in place).</li>
+<li>After each autosave the admin posts <code>{ type: 'gluon:refresh' }</code> to the iframe.</li>
+<li>The site's root layout includes <code>livePreview()</code> from <code>gluon-cms/client</code>. Inside an iframe, it
+listens for that message, checks <code>event.origin === location.origin</code>, and calls
+<code>invalidateAll()</code>. Outside an iframe it does nothing.</li>
+<li>The page's <code>load</code> uses <code>locals.cms</code>, which is in <strong>draft mode</strong> because the request carries the
+editor's session and a short-lived preview cookie set by <code>/api/preview</code> (signed with
+<code>secret</code>, <code>HttpOnly</code>, scoped to the preview). The page renders the latest draft.</li>
+</ol>
+<p>Why this design: it needs nothing special in each page beyond using <code>locals.cms</code>; relationships,
+depth and computed data are resolved by the real <code>load</code>. Because the admin and the site share an
+origin, there is no CORS and no cross-origin trust problem. Trade-off: about a second of latency
+and it requires drafts with autosave on previewable collections. A client-side variant
+(postMessage the unsaved document and merge it into page data) is possible later.</p>
+<p>Security: admin pages send <code>frame-ancestors 'none'</code>; site pages send <code>frame-ancestors 'self'</code>, so
+only the admin on the same origin can frame them.</p>
+<p><strong>As built (Phase 5):</strong></p>
+<ul>
+<li>Config: <code>admin.livePreview: { url: ({ data, locale }) =&gt; path, breakpoints }</code> per collection or
+global. The URL must be a same-site path.</li>
+<li>The preview cookie (<code>gluon_preview</code>, <code>__Host-</code> prefixed over HTTPS) is set by the admin's
+<code>?/preview</code> form action, not an <code>/api/preview</code> route. Its value is an HMAC of the session id
+keyed with <code>secret</code>, so it is worthless without that session; <code>HttpOnly</code>, <code>SameSite=Strict</code>,
+one hour, cleared by closing the panel or signing out. While valid, <code>locals.preview</code> is <code>true</code>,
+<code>locals.cms</code> reads pass <code>preview: true</code> (drafts if the user has <code>readVersions</code>, else published),
+and responses get <code>Cache-Control: private, no-store</code> and <code>frame-ancestors 'self'</code>.</li>
+<li>Autosave is not required: while the panel is open the form saves drafts as autosaves after
+each change (debounced: the collection's autosave interval, else 800 ms).</li>
+<li>The site side is a component, <code>&lt;LivePreview /&gt;</code> from <code>gluon-cms/components</code>, which calls
+<code>invalidateAll()</code> on a same-origin <code>gluon:refresh</code> message and tells the admin it is there
+(<code>gluon:ready</code>). Without it the admin reloads the frame.</li>
+</ul>
+<hr />
+<h2 id="17-type-generation">17. Type generation</h2>
+<p><code>gluon generate:types</code> (also run by the Vite plugin in dev when the config changes) writes:</p>
+<ul>
+<li><p><code>src/lib/cms-types.d.ts</code>: one interface per collection, global and block, a <code>Config</code> map, and a
+module augmentation so the Local API is typed in JS with <code>// @ts-check</code> / <code>checkJs</code>:</p>
+<pre><code class="language-ts">export interface Insight { id: string; title: string; slug: string; publishedAt: string;
+  author?: string | User | null; body: RichTextValue; seo?: { title?: string | null; … };
+  _status?: 'draft' | 'published'; createdAt: string; updatedAt: string; }
+export interface Config { collections: { insights: Insight; pages: Page; … };
+  globals: { navigation: Navigation; … }; locale: 'en' | 'ar'; }
+declare module 'gluon-cms' { export interface GeneratedTypes extends Config {} }
+</code></pre>
+</li>
+<li><p><code>src/lib/cms-types.js</code>: the same names as JSDoc <code>@typedef</code>s re-exported from the <code>.d.ts</code>, for
+people who prefer <code>/** @type {import('#lib/cms-types.js').Insight} */</code>.</p>
+</li>
+</ul>
+<p>Relationship fields are typed as <code>string | Target</code> because the shape depends on <code>depth</code>.</p>
+<p>The package itself is plain JS + JSDoc; its own <code>.d.ts</code> files are produced at publish time by
+<code>@sveltejs/package</code> (which runs TypeScript over JS and Svelte files).</p>
+<h3 id="171-as-built-in-phase-6">17.1 As built in Phase 6</h3>
+<ul>
+<li>The module to extend is <code>gluon-cms/types</code>, not <code>gluon-cms</code>, and it is the package's one
+hand-written declaration file: JSDoc cannot declare an interface that an app extends.</li>
+<li>It also exports <code>GluonLocals</code>, for <code>App.Locals</code>.</li>
+<li>The command is run by hand (or in a script). Running it from a Vite plugin is not built.</li>
+<li>The JSDoc format writes complete <code>@typedef</code>s, not re-exports, and cannot type the Local API.</li>
+<li>Packages export their source in this repository; <code>publishConfig</code> points at the built files
+(<code>dist/</code> from <code>@sveltejs/package</code>, and <code>types/</code> from <code>tsc</code> for the adapters) when published.</li>
+</ul>
+<hr />
+<h2 id="18-security-approach">18. Security approach</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Threat</th>
+  <th>Measure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Secrets reaching the browser</td>
+  <td>Server code only in <code>src/lib/server</code>/<code>*.server.js</code> and server-only package entries with a runtime guard; Vite plugin fails the build if they enter a client chunk; client config strips functions and secrets; no <code>PUBLIC_</code> secrets.</td>
+</tr>
+<tr>
+  <td>CSRF</td>
+  <td>Session cookie is <code>SameSite=Lax</code> (not sent on cross-site POST/fetch). Additionally every state-changing request authenticated by cookie must carry an <code>Origin</code> header matching the app (or <code>Sec-Fetch-Site: same-origin</code>), for all content types including JSON. SvelteKit's form-action origin check stays on. <code>GET</code> never changes state. API-key requests carry no ambient credentials, so they skip this.</td>
+</tr>
+<tr>
+  <td>Password cracking</td>
+  <td>scrypt (OWASP parameters), per-password salt, re-hash on parameter change.</td>
+</tr>
+<tr>
+  <td>Brute force</td>
+  <td>Per-account lockout (<code>maxLoginAttempts</code>, <code>lockTime</code>, stored in the database so it works across instances) + rate limits on login, forgot-password and reset per IP, per /24 or /64 network and per account (in memory by default; <code>store: 'database'</code> or a pluggable store for multi-instance; unknown addresses share one bucket instead of passing). Behind a proxy, set <code>trustedProxies</code> or adapter-node's <code>ADDRESS_HEADER</code>/<code>XFF_DEPTH</code>; the deployment docs cover this.</td>
+</tr>
+<tr>
+  <td>Account enumeration</td>
+  <td>Same response and similar timing for unknown emails in login and forgot-password.</td>
+</tr>
+<tr>
+  <td>Session theft</td>
+  <td><code>HttpOnly</code>, <code>Secure</code>, <code>__Host-</code> prefix, hashed at rest, sliding + absolute expiry, revoked on password change.</td>
+</tr>
+<tr>
+  <td>Clickjacking</td>
+  <td><code>frame-ancestors 'none'</code> on admin, <code>'self'</code> on site pages.</td>
+</tr>
+<tr>
+  <td>XSS</td>
+  <td>Svelte escapes by default; rich text rendered from JSON without <code>{@html}</code>; link protocols restricted; SVG off by default and sandboxed if on; uploads served with <code>nosniff</code>. Recommend SvelteKit's <code>kit.csp</code> with <code>mode: 'auto'</code>; the admin works under a strict CSP (no inline scripts or <code>eval</code>).</td>
+</tr>
+<tr>
+  <td>Mass assignment</td>
+  <td>Only configured fields are written; system fields (<code>id</code>, <code>_status</code> outside publish actions, <code>password_hash</code>, timestamps) are not writable from input; field <code>update</code> access enforced.</td>
+</tr>
+<tr>
+  <td>Data leaks through queries</td>
+  <td><code>where</code>/<code>sort</code> only on fields the user can read; <code>password_hash</code> and reset tokens never selected; <code>hidden</code> fields never returned.</td>
+</tr>
+<tr>
+  <td>Injection</td>
+  <td>All SQL through Drizzle's parameterised builder; field and table names only from the sanitized config, never from input. Query-string parser blocks prototype-pollution keys.</td>
+</tr>
+<tr>
+  <td>Malicious uploads</td>
+  <td>Size limit while streaming; magic-byte MIME check against an allowlist; random safe filenames (no path traversal); <code>limitInputPixels</code>; metadata stripped; non-images served as attachments.</td>
+</tr>
+<tr>
+  <td>Denial of service</td>
+  <td><code>depth</code> and <code>limit</code> caps on REST, hashing concurrency limit, body size limits. Note: adapter-node's default <code>BODY_SIZE_LIMIT</code> is 512 KB, too small for uploads; the docs explain how to raise it.</td>
+</tr>
+<tr>
+  <td>Error leakage</td>
+  <td>Production errors return generic messages; details go to the server log.</td>
+</tr>
+<tr>
+  <td>Auditing</td>
+  <td>Every version row records <code>created_by</code>; login successes/failures and lockouts are logged through a pluggable logger.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="19-phases-as-agreed-in-the-brief">19. Phases (as agreed in the brief)</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Phase</th>
+  <th>Delivers</th>
+  <th>Proven by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1 Core</td>
+  <td>monorepo, config + sanitize, field definitions, table model, Drizzle mapping, SQLite adapter, push + migrations, Local API (all v1 operations), validation, hooks, access control, depth population, <code>where</code>/sort/select</td>
+  <td>Vitest against in-memory SQLite</td>
+</tr>
+<tr>
+  <td>2 Auth + REST</td>
+  <td>auth collections, passwords, sessions, lockout/rate limit, reset, API keys, <code>cms.handle</code>, REST router</td>
+  <td>Vitest (operations + HTTP handlers via <code>Request</code> objects)</td>
+</tr>
+<tr>
+  <td>3 Admin</td>
+  <td>mounting, login, dashboard, list views (search, filters, sort, pagination), edit forms for every field type, globals, account</td>
+  <td>Playwright + axe</td>
+</tr>
+<tr>
+  <td>4 Media, rich text, blocks, relationships</td>
+  <td>upload pipeline, sharp, focal point, media library, Tiptap editor, <code>&lt;RichText&gt;</code>, block editor, relationship picker, <code>_rels</code></td>
+  <td>Vitest + Playwright</td>
+</tr>
+<tr>
+  <td>5 Drafts, versions, localization, RTL, live preview</td>
+  <td>versions table, draft-mode queries, history/restore, locales, Arabic admin, RTL, preview iframe</td>
+  <td>Vitest + Playwright (incl. RTL screenshots)</td>
+</tr>
+<tr>
+  <td>6 Postgres, types, docs, example</td>
+  <td>Postgres adapter (full core suite re-run on it), typegen, docs, example site EN/AR</td>
+  <td>Vitest on both databases + Playwright on the example site</td>
+</tr>
+</tbody>
+</table></div>
+<p>Note on Phase 1/4 ordering: relationship <em>storage</em> (FK columns, <code>_rels</code>, population) must exist in
+Phase 1 because <code>depth</code> is a Phase 1 Local API feature; Phase 4 adds the admin UI for them.
+Likewise, localized storage (<code>_locales</code> tables, fallback, <code>locale: 'all'</code>) was built in Phase 1
+because the query compiler depends on it; Phase 5 adds per-locale publishing, the Arabic admin
+and RTL.</p>
+<hr />
+<h2 id="20-testing-strategy">20. Testing strategy</h2>
+<ul>
+<li><strong>Vitest, core</strong>: each test file gets a fresh in-memory SQLite database (<code>file::memory:</code>) built
+from a fixture config. Field validators and the table model are tested as pure functions.</li>
+<li><strong>One access/hook/validation suite, three entry points</strong>: the same scenarios are run through the
+Local API, through the REST handlers (constructing <code>Request</code>s, no server needed) and through the
+admin form actions, so &quot;enforced everywhere&quot; is tested, not assumed.</li>
+<li><strong>Both databases</strong>: in Phase 6 the whole core suite runs against Postgres too, using PGlite
+(Postgres compiled to WebAssembly, a dev-only dependency) locally and a real Postgres service in
+CI.</li>
+<li><strong>Playwright</strong>: admin flows (login, CRUD for every field type, drafts, restore, upload with focal
+point, Arabic/RTL editing, keyboard-only runs) and the example site (EN/AR pages, preview).
+<code>@axe-core/playwright</code> runs on every admin view.</li>
+<li><strong>Type checks</strong>: <code>tsc --noEmit</code> with <code>checkJs</code> and <code>svelte-check</code> in CI.</li>
+</ul>
+<hr />
+<h2 id="21-dependencies">21. Dependencies</h2>
+<p>Runtime, <code>gluon-cms</code>:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Package</th>
+  <th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>svelte</code> ^5, <code>@sveltejs/kit</code> ^3</td>
+  <td>peer dependencies: the host app's versions</td>
+</tr>
+<tr>
+  <td><code>drizzle-orm</code></td>
+  <td>query builder and schema; peer of the adapters</td>
+</tr>
+<tr>
+  <td><code>@tiptap/core</code>, <code>@tiptap/pm</code>, <code>@tiptap/starter-kit</code> (3.x)</td>
+  <td>rich text editor (admin only, lazy-loaded). Maintained, MIT, framework-neutral. As built: StarterKit already includes the link and underline extensions; internal links and embedded files are two small extensions in Gluon, so no other Tiptap packages are needed</td>
+</tr>
+<tr>
+  <td><code>sharp</code></td>
+  <td><strong>optional</strong> peer dependency (<code>&gt;=0.34</code>): image resizing, cropping, format conversion, metadata stripping. Prebuilt binaries for macOS, Linux and Windows; checked on Node 25 and Bun 1.4 (0.35.6)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Runtime, adapters: <code>@libsql/client</code> (SQLite), <code>pg</code> (Postgres), <code>drizzle-kit</code> (schema diffing for
+<code>migrate:create</code> and dev push).</p>
+<p>Deliberately <strong>not</strong> added, done with Node built-ins or small in-house code: password hashing
+(<code>node:crypto</code> scrypt), tokens and UUIDv7 (<code>node:crypto</code>), CLI parsing (<code>node:util</code> <code>parseArgs</code>),
+<code>.env</code> loading (<code>process.loadEnvFile</code>), query-string parsing, magic-byte sniffing for the allowed
+types, multipart parsing (the platform's <code>Request.formData()</code>), email (user-supplied function), UI
+primitives (native <code>&lt;dialog&gt;</code>, in-house combobox), rich text rendering (Svelte snippets, no HTML
+sanitiser).</p>
+<p>Dev only: <code>vitest</code>, <code>@playwright/test</code>, <code>@axe-core/playwright</code>, <code>typescript</code>, <code>svelte-check</code>,
+<code>@sveltejs/package</code>, <code>@electric-sql/pglite</code>, <code>eslint</code>, <code>prettier</code>, <code>@changesets/cli</code>.</p>
+<p>Environment: <strong>Node 22 LTS or newer</strong> (this machine has Node 25; pnpm is not installed yet:
+<code>corepack enable</code> provides it).</p>
+<h3 id="211-hosting-and-bun">21.1 Hosting and Bun</h3>
+<p>Target (decided 2026-12-18): a <strong>regular long-running Node server</strong> running SvelteKit's
+adapter-node output, typically behind a reverse proxy. That makes local disk uploads, <code>sharp</code> and
+SQLite all valid choices for production. (The S3-style storage adapter was at first left out of
+v1; it was added later as <code>@gluon-cms/storage-s3</code>.) The deployment docs cover: process manager or container, reverse proxy with
+<code>ADDRESS_HEADER</code>/<code>XFF_DEPTH</code>, <code>BODY_SIZE_LIMIT</code> for uploads, <code>ORIGIN</code>, running <code>gluon migrate</code> on
+deploy, and backups of the database and <code>uploads/</code> directory (SQLite in WAL mode on one server is
+fine for a corporate site; Postgres when there are several app servers).</p>
+<p><strong>Bun</strong> (being considered): Bun can run adapter-node's output (<code>bun ./build/index.js</code>). To keep
+that option open at no cost:</p>
+<ul>
+<li>Gluon uses only standard and <code>node:</code> APIs that Bun implements (<code>node:crypto</code>, <code>node:fs</code>, web
+streams, <code>fetch</code>), never Bun-only APIs such as <code>Bun.sql</code> or <code>bun:sqlite</code>.</li>
+<li><code>.env</code> loading is guarded: Bun loads <code>.env</code> itself, so the CLI only calls <code>process.loadEnvFile</code>
+where it exists.</li>
+<li>CI gets a Bun job from Phase 1 for the core test suite. Since Phase 6 the example site's
+end-to-end tests also pass with the built server on Bun 1.4.5, on SQLite and on Postgres. The
+admin panel's own suite (<code>apps/dev</code>) runs on Node only.</li>
+<li>Things to verify early in Phase 1, since they involve native code: <code>@libsql/client</code>, <code>sharp</code>,
+<code>scrypt</code> memory limits, <code>drizzle-kit</code>. <strong>Verified in Phase 1:</strong> the whole core suite, including
+<code>@libsql/client</code>, <code>drizzle-kit</code> and the CLI, passes on Bun 1.4.5. <code>sharp</code> and <code>scrypt</code> are
+checked in Phases 2 and 4. If the libsql client misbehaves under Bun, the fallback
+is a <code>bun:sqlite</code> driver inside <code>@gluon-cms/db-sqlite</code>, used only when running on Bun, with
+transactions serialised by Gluon (Bun's SQLite transactions are synchronous).</li>
+</ul>
+<p>Running the package manager or test runner with Bun (<code>bun install</code>, <code>bun test</code>) is a separate
+matter; the repo uses pnpm and Vitest.</p>
+<hr />
+<h2 id="22-open-questions">22. Open questions</h2>
+<p>Decided on 2026-12-18:</p>
+<ul>
+<li><del>Name</del> → <strong>Gluon CMS</strong>, package <code>gluon-cms</code>.</li>
+<li><del>Arrays and blocks</del> → JSON (option A), product minerals as a group of number fields;
+per-field table storage possible after v1 (§4.3).</li>
+<li><del>Hosting</del> → regular Node server; Bun kept possible (§21.1). S3 storage added later, as a
+separate package.</li>
+<li><del>Arabic URLs</del> → same slug as English (§15.3).</li>
+<li><del>Publishing per locale</del> → yes, one language at a time (§14).</li>
+<li><del>Required on localized fields</del> → required in the language being published (follows from §14).</li>
+<li><del>Digits</del> → Western digits everywhere (§15.2).</li>
+<li><del>Licence</del> → MIT for now.</li>
+<li><del>Rich text editor</del> → Tiptap; no tables or embeds in v1 (§13).</li>
+</ul>
+<p>Still open:</p>
+<ol>
+<li><strong>Default access</strong>: logged-in only for every operation unless configured (§10). Recommended.</li>
+<li><strong>Admin interface translation.</strong> I will write the Arabic strings for the admin chrome; they need
+review by a native speaker before the first real site goes live.</li>
+<li><strong>Live preview</strong> via autosave + refresh (§16): acceptable that previewable collections must
+have drafts with autosave on?</li>
+<li><del>API keys</del> → in v1 (built in Phase 2, default applied when Phase 2 started).</li>
+<li><del>Email provider</del> → none bundled: <code>config.email.send</code> is a plain function, so any provider
+works; development prints reset links to the console.</li>
+<li><strong>Example site branding</strong>: the example uses a fictional bottled-water company (&quot;Example Co.&quot;)
+rather than a real brand. OK, or is there a real brand you own and want to use?</li>
+<li><strong>Copyright holder</strong> for the MIT licence file (your name, a company, or &quot;Gluon CMS
+contributors&quot;).</li>
+<li><strong>Form actions vs SvelteKit remote functions</strong> for admin saves. Form actions are stable;
+remote functions would be neater but I will only use them if they are stable in the SvelteKit
+version we target.</li>
+</ol>
+<hr />
+<h2 id="23-main-risks">23. Main risks</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Risk</th>
+  <th>Impact</th>
+  <th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>Scope.</strong> Payload took a funded team years. Six phases of this size will take many sessions, and v1 features interlock (drafts × locales × relationships × access).</td>
+  <td>Slips, half-finished features</td>
+  <td>Phase gates with tests; the cuts listed in §22; no feature enters a phase without tests.</td>
+</tr>
+<tr>
+  <td><strong><code>drizzle-kit</code> programmatic API</strong> is less documented than its CLI and has changed between versions; rename detection needs care.</td>
+  <td>Migration generation breaks on upgrade</td>
+  <td>Pin exact versions; wrap it behind our own <code>diff()</code> interface with snapshot tests; fallback is an in-house diff for the column/table changes we generate.</td>
+</tr>
+<tr>
+  <td><strong>SQLite vs Postgres differences</strong> (case-insensitive <code>LIKE</code>, JSON functions, booleans, timestamps, transaction semantics).</td>
+  <td>Bugs that appear only in production</td>
+  <td>The full core suite runs on both since Phase 6 (PGlite locally, real Postgres in CI); keep dialect code inside <code>@gluon-cms/drizzle</code> and the adapter packages. Bringing Postgres forward was considered after Phase 1 and declined (2026-12-18): it stays in Phase 6.</td>
+</tr>
+<tr>
+  <td><strong>Draft-mode queries on JSON</strong> are slower and dialect-specific.</td>
+  <td>Slow admin lists on large collections</td>
+  <td>Fine at corporate-site scale (thousands of entries); Postgres expression/GIN indexes later; published reads unaffected.</td>
+</tr>
+<tr>
+  <td><strong>Transactions and nested hook calls on SQLite</strong>: a nested Local API call that forgets <code>req</code> waits on the writer lock.</td>
+  <td>Deadlocks/timeouts</td>
+  <td>Such a call fails after <code>busyTimeout</code> with an error that names <code>req</code>, without blocking the process; document the <code>req</code> rule prominently.</td>
+</tr>
+<tr>
+  <td><strong>Accessible custom widgets</strong> (combobox, reorderable lists, focal-point picker, rich text toolbar).</td>
+  <td>Fails WCAG audits</td>
+  <td>Follow WAI-ARIA APG patterns; axe in CI; manual keyboard and screen-reader checks (VoiceOver) each phase.</td>
+</tr>
+<tr>
+  <td><strong>Bidirectional text in rich text</strong> (cursor movement, mixed Arabic/English, lists and quotes in RTL).</td>
+  <td>Poor Arabic editing experience</td>
+  <td>Prototype Tiptap with Arabic content early in Phase 4; per-block <code>dir=&quot;auto&quot;</code>.</td>
+</tr>
+<tr>
+  <td><strong>Native binaries</strong> (<code>sharp</code>, libsql) on some hosts.</td>
+  <td>Deploy failures</td>
+  <td><code>sharp</code> optional; deployment docs per host; the example deploys with adapter-node in a container.</td>
+</tr>
+<tr>
+  <td><strong>Bun compatibility</strong> (native drivers, Node API gaps).</td>
+  <td>Site cannot move to Bun later</td>
+  <td>Node APIs only, a Bun CI job from Phase 1, <code>bun:sqlite</code> fallback (§21.1).</td>
+</tr>
+<tr>
+  <td><strong>Per-locale publishing with shared fields</strong>: publishing one language changes shared fields on the other live language.</td>
+  <td>Editors surprised by changes appearing on the other page</td>
+  <td>Confirmation dialog listing affected shared fields (§14.3); docs advise localizing fields that should differ per language.</td>
+</tr>
+<tr>
+  <td><strong>SvelteKit/Svelte evolution</strong> (remote functions, async SSR).</td>
+  <td>Rework of admin data flow</td>
+  <td>Use only stable APIs; keep the admin's data flow in one module.</td>
+</tr>
+<tr>
+  <td><strong>Security of a home-grown auth system.</strong></td>
+  <td>Account takeover</td>
+  <td>Small, well-tested surface; follow OWASP cheat sheets; a dedicated security review at the end of Phase 2 and before the first real launch.</td>
+</tr>
+</tbody>
+</table></div>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../architecture.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html" aria-current="page">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

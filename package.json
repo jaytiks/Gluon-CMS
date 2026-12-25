@@ -1,0 +1,22 @@
+{
+  "name": "gluon-cms-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "pnpm --filter gluon-example test:e2e",
+    "typecheck": "tsc -p tsconfig.json && pnpm --filter gluon-cms check:svelte && pnpm --filter gluon-example check",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

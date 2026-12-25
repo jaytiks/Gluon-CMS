@@ -1,0 +1,146 @@
+/*
+ * A plain starting point: replace the colours, type and spacing with the site's own design.
+ * Logical properties throughout (inline/block, start/end), so the same rules serve right-to-left
+ * languages.
+ */
+:root {
+  --ink: #16181d;
+  --muted: #565c69;
+  --accent: #1f4bd8;
+  --accent-strong: #16379f;
+  --on-accent: #fff;
+  --ground: #fff;
+  --tint: #f2f4f8;
+  --line: #d9dde5;
+  --radius: 0.5rem;
+  --font: system-ui, 'Segoe UI', 'Noto Sans Arabic', sans-serif;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--ground);
+}
+h1,
+h2,
+h3 {
+  margin-block: 0 0.75rem;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+[dir='rtl'] :is(h1, h2, h3) {
+  line-height: 1.35;
+}
+h1 {
+  font-size: clamp(2.25rem, 6vw, 3.75rem);
+}
+h2 {
+  font-size: clamp(1.6rem, 3.5vw, 2.25rem);
+}
+a {
+  color: var(--accent);
+}
+a:hover {
+  color: var(--accent-strong);
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+main:focus {
+  outline: none;
+}
+img {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+.wrap {
+  inline-size: min(70rem, 100% - 2.5rem);
+  margin-inline: auto;
+}
+.section {
+  padding-block: clamp(2.5rem, 7vw, 5rem);
+}
+.lead {
+  max-inline-size: 40rem;
+  font-size: 1.25rem;
+  color: var(--muted);
+}
+/* A list of entries: give each `li` a picture, a heading with the link, and a line of text. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 2.5rem 2rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cards :is(h2, h3) {
+  margin-block: 0.75rem 0.25rem;
+  font-size: 1.375rem;
+}
+.cards p {
+  margin: 0;
+  color: var(--muted);
+}
+.prose {
+  max-inline-size: 42rem;
+}
+.prose > :first-child {
+  margin-block-start: 0;
+}
+.cover {
+  display: block;
+  inline-size: 100%;
+  border-radius: var(--radius);
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  padding-inline: 1.5rem;
+  font-weight: 600;
+  color: var(--on-accent);
+  text-decoration: none;
+  background: var(--accent);
+  border-radius: var(--radius);
+}
+.button:hover {
+  color: var(--on-accent);
+  background: var(--accent-strong);
+}
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 1;
+  padding: 0.75rem 1rem;
+  background: var(--ground);
+}
+.skip:not(:focus) {
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "@gluon-cms/drizzle",
+  "version": "0.1.0",
+  "description": "Shared Drizzle ORM code for Gluon CMS database adapters.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaytiks/Gluon-CMS.git",
+    "directory": "packages/drizzle"
+  },
+  "homepage": "https://github.com/jaytiks/Gluon-CMS/tree/main/packages/drizzle#readme",
+  "bugs": "https://github.com/jaytiks/Gluon-CMS/issues",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "types"
+  ],
+  "peerDependencies": {
+    "drizzle-orm": "^0.45.4"
+  },
+  "devDependencies": {
+    "drizzle-orm": "0.45.4",
+    "typescript": "5.9.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./types/index.d.ts",
+        "default": "./src/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.build.json"
+  }
+}

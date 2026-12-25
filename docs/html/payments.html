@@ -1,0 +1,865 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payments | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="payments">Payments</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#setup">Setup</a></li><li><a href="#trying-it-without-a-gateway">Trying it without a gateway</a></li><li><a href="#stripe">Stripe</a></li><li><a href="#receipts">Receipts</a></li><li><a href="#doing-something-when-a-payment-is-paid">Doing something when a payment is paid</a></li><li><a href="#the-background-check">The background check</a></li><li><a href="#reconciliation">Reconciliation</a></li><li><a href="#stolen-cards">Stolen cards</a></li><li><a href="#personal-data-and-backups">Personal data and backups</a></li><li><a href="#writing-an-adapter">Writing an adapter</a></li><li><a href="#commands">Commands</a></li><li><a href="#limits">Limits</a></li></ul></details></nav>
+<p><code>@gluon-cms/payments</code> takes one-time payments, such as donations. The payer pays on the page of a
+payment gateway, so card data never reaches your site. Gluon stores each payment, confirms it with
+the gateway, sends a receipt, and shows where its records and the gateway's differ.</p>
+<p>The package has an adapter for <strong>Stripe</strong> and a <strong>test gateway</strong> for development. Other gateways need
+<a href="#writing-an-adapter">an adapter</a>.</p>
+<blockquote>
+<p><strong>Before you go live</strong></p>
+<ul>
+<li><strong>The Stripe adapter has not been tried against Stripe itself</strong>, only against a stand-in with
+recorded answers. Do the <a href="#first-tries-in-test-mode">first tries in test mode</a> before you take money.</li>
+<li><strong>Use Postgres for live payments.</strong> When several requests write at once, the current SQLite adapter
+can fail or stall, and audit entries kept in the database can be lost. This is to be fixed in
+<code>@gluon-cms/db-sqlite</code>. SQLite is fine for development.</li>
+</ul>
+</blockquote>
+<p><a href="example.html"><code>apps/example</code></a> has a donation page in English and Arabic that uses
+everything here.</p>
+<h2 id="setup">Setup</h2>
+<p>In an app that has Gluon:</p>
+<pre><code class="language-bash">npm install @gluon-cms/payments
+</code></pre>
+<h3 id="1-configure-it">1. Configure it</h3>
+<pre><code class="language-js">// cms.config.js
+import { definePayments, testGateway } from '@gluon-cms/payments';
+import { stripe } from '@gluon-cms/payments/stripe';
+
+export const payments = definePayments({
+  gateways: ({ env }) =&gt; [
+    env.STRIPE_SECRET_KEY
+      ? stripe({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET ?? '' })
+      : testGateway()
+  ],
+  currencies: { AED: { min: 1000, max: 5_000_000 } },   // 10 to 50,000 AED
+  site: 'example',
+  receipts: { organization: { en: 'Example Aid', ar: 'مؤسسة المثال' }, timeZone: 'Asia/Dubai' }
+});
+
+export default defineConfig(({ env }) =&gt; ({
+  // …
+  collections: [/* yours */ ...payments.collections]
+}));
+</code></pre>
+<p>Export it as <code>payments</code>: the <code>gluon-payments</code> command looks for that name.</p>
+<p>Every amount is a whole number in the currency's <strong>smallest unit</strong>: 1000 is 10.00 AED, 1000 JPY or
+1.000 KWD.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>gateways</code></td>
+  <td>required</td>
+  <td><code>({ env }) =&gt; [gateway]</code>. Called when the site starts, not when the config loads.</td>
+</tr>
+<tr>
+  <td><code>currencies</code></td>
+  <td>required</td>
+  <td>The currencies you take, each with an optional <code>min</code> and <code>max</code>. No amount can be over 2,147,483,647.</td>
+</tr>
+<tr>
+  <td><code>site</code></td>
+  <td><code>'default'</code></td>
+  <td>A name for this site. Set it when several sites share one gateway account, and keep it: after a change, <code>reconcile</code> no longer finds payments that were made under the old name and are missing from Gluon.</td>
+</tr>
+<tr>
+  <td><code>receipts</code></td>
+  <td></td>
+  <td>See <a href="#receipts">Receipts</a>.</td>
+</tr>
+<tr>
+  <td><code>access.read</code></td>
+  <td>the <code>admin</code> role</td>
+  <td><code>({ user }) =&gt; boolean</code>: who may read payments.</td>
+</tr>
+<tr>
+  <td><code>onPaid</code></td>
+  <td></td>
+  <td>See <a href="#doing-something-when-a-payment-is-paid">Doing something when a payment is paid</a>.</td>
+</tr>
+<tr>
+  <td><code>worker</code></td>
+  <td><code>true</code></td>
+  <td>The <a href="#the-background-check">background check</a>.</td>
+</tr>
+<tr>
+  <td><code>limits</code></td>
+  <td><code>{ max: 10, window: 600, perNetwork: 5 }</code></td>
+  <td>See <a href="#stolen-cards">Stolen cards</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Then create a migration, and review and apply it as for <a href="cli.html#schema-changes">any schema change</a>:</p>
+<pre><code class="language-bash">pnpm exec gluon migrate:create payments
+</code></pre>
+<p>The admin panel gets a group <strong>Payments</strong> with the payments, their events and the reconciliations.
+Nobody can create, change or delete them there or through the REST API; only the package writes them.
+They do not make the static pages update.</p>
+<h3 id="2-connect-it-to-the-cms">2. Connect it to the CMS</h3>
+<pre><code class="language-js">// src/lib/server/payments.js
+import { building } from '$app/env';
+import { payments } from '../../../cms.config.js';
+import { cms } from './cms.js';
+
+export const pay = payments.connect(cms, { building });
+
+if (!building) {
+  process.once('sveltekit:shutdown', async () =&gt; {
+    await pay.close();   // first: a check that is still running needs the database
+    await cms.close();
+  });
+}
+</code></pre>
+<p>Pass <code>building</code>, so that <code>vite build</code> needs no keys and starts no background check. Always close
+<code>pay</code> before <code>cms</code>. <code>sveltekit:shutdown</code> is an event of <code>@sveltejs/adapter-node</code>.</p>
+<p>Import this file in <code>src/hooks.server.js</code> too. Otherwise the background check starts only when
+somebody opens a page that uses payments.</p>
+<pre><code class="language-js">import '#lib/server/payments.js';
+</code></pre>
+<p><strong>Set <code>NODE_ENV=production</code> on the live site.</strong> The site then does not start without a gateway, nor with a
+test gateway, not even beside a real one. The error says which. It does start with a Stripe <strong>test key</strong>, but the
+log warns: donors would be thanked, and no money is taken.</p>
+<p>Without <code>NODE_ENV=production</code>, nothing checks this. With the configuration above, a site that has no
+<code>STRIPE_SECRET_KEY</code> then <strong>serves the test gateway to the public</strong>: donors are thanked, and no money is taken.</p>
+<h3 id="3-add-the-routes">3. Add the routes</h3>
+<p>The webhook, where the gateway tells you about payments:</p>
+<pre><code class="language-js">// src/routes/payments/webhook/[gateway]/+server.js
+import { pay } from '#lib/server/payments.js';
+export const POST = (event) =&gt; pay.webhook(event);
+</code></pre>
+<p>The form:</p>
+<pre><code class="language-js">// src/routes/donate/+page.server.js
+import { fail, redirect } from '@sveltejs/kit';
+import { pay } from '#lib/server/payments.js';
+
+export const prerender = false;
+
+export const actions = {
+  default: async (event) =&gt; {
+    const form = await event.request.formData();
+    const amount = toMinorUnits(form.get('amount'));   // your own check of what was typed
+    if (amount === null) return fail(400, { message: 'Enter an amount such as 75 or 10.50.' });
+
+    let redirectTo;
+    try {
+      ({ redirectTo } = await pay.start({
+        amount,
+        currency: 'AED',
+        purpose: 'donation',
+        payer: { name: form.get('name'), email: form.get('email') },
+        locale: event.locals.locale,
+        returnPath: '/donate/thanks',
+        event
+      }));
+    } catch (err) {
+      if (![400, 429, 502].includes(err.status)) throw err;
+      return fail(err.status, { message: err.errors?.[0]?.message ?? err.message });
+    }
+    redirect(303, redirectTo);
+  }
+};
+</code></pre>
+<p>Convert the typed text to the smallest unit <strong>without calculating with decimals</strong>, which are not exact
+in JavaScript. The <a href="../../apps/example/src/routes/%28site%29/%5B%5Blang%3Dlang%5D%5D/donate/%2Bpage.server.js">example's form</a>
+shows how. Never take the amount from the address of a page.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th><code>pay.start</code></th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>amount</code>, <code>currency</code></td>
+  <td>Required.</td>
+</tr>
+<tr>
+  <td><code>purpose</code></td>
+  <td>Required, at most 200 characters. It is on the receipt if there is no <code>description</code>. With <code>'donation'</code>, Stripe's button says &quot;Donate&quot; instead of &quot;Pay&quot;.</td>
+</tr>
+<tr>
+  <td><code>payer</code></td>
+  <td><code>{ email, name }</code>. The email address is required; the name has at most 200 characters.</td>
+</tr>
+<tr>
+  <td><code>returnPath</code></td>
+  <td>Required: where the payer comes back to, also after cancelling. A path on this site only.</td>
+</tr>
+<tr>
+  <td><code>event</code></td>
+  <td>Required: SvelteKit's request event.</td>
+</tr>
+<tr>
+  <td><code>locale</code></td>
+  <td>The payer's language, for the gateway's page and the receipt. Default: the site's default language.</td>
+</tr>
+<tr>
+  <td><code>description</code></td>
+  <td>What the gateway's page and the receipt call the payment, at most 1000 characters. Write it in the payer's language. Default: <code>purpose</code>.</td>
+</tr>
+<tr>
+  <td><code>metadata</code></td>
+  <td>Your own data, at most 4 KB as JSON. It is stored with the payment and not sent to the gateway.</td>
+</tr>
+<tr>
+  <td><code>gateway</code></td>
+  <td>Its name. Default: the first one that takes the currency.</td>
+</tr>
+</tbody>
+</table></div>
+<p>It gives <code>{ paymentId, redirectTo }</code>. Its errors have a <code>status</code>: 400 for wrong input (<code>errors[0]</code> has
+the <code>path</code> and a <code>message</code> in English), 429 for too many attempts, and 502 when the gateway gave no
+checkout. Tell them apart by <code>status</code>, not with <code>instanceof</code>: in a built site, <code>gluon-cms</code> can be loaded
+twice, so the classes differ.</p>
+<p>In the form itself, use <code>bind:value</code> and <code>bind:group</code>, as the
+<a href="../../apps/example/src/routes/%28site%29/%5B%5Blang%3Dlang%5D%5D/donate/%2Bpage.svelte">example</a> does. With a plain
+<code>value</code> or <code>checked</code>, Svelte resets the fields when the page's scripts have loaded. On a slow connection, a
+donor who has already chosen 250 would then give the preselected amount.</p>
+<p>The page the payer comes back to:</p>
+<pre><code class="language-js">// src/routes/donate/thanks/+page.server.js
+import { pay } from '#lib/server/payments.js';
+
+export const prerender = false;
+export const load = async (event) =&gt; ({ payment: await pay.fromReturn(event) });
+</code></pre>
+<p><code>fromReturn</code> gives <code>{ status, amount, amountText, currency, receiptNumber }</code>, or <code>null</code> if the address
+names no payment. <code>amountText</code> is in the payer's language. The name and email are never in it.</p>
+<p><strong>Show &quot;paid&quot; only when <code>status</code> is <code>'paid'</code>.</strong> Payers come back here after cancelling too. <code>'pending'</code>
+means that the gateway has not confirmed the payment: say so, and offer a link that loads the page
+again. After a lookup, the gateway is not asked again for 5 seconds.</p>
+<p>The address of this page has a secret token: whoever has it can see the payment's status, amount and
+receipt number. So:</p>
+<ul>
+<li><p><strong>Load no analytics, error trackers or other scripts from outside on it.</strong> They usually send the whole address.</p>
+</li>
+<li><p><strong>Leave the query out of your access logs</strong>, at the proxy and at a CDN. For nginx, in the <code>http</code> block:</p>
+<pre><code class="language-nginx">log_format no_query '$remote_addr [$time_local] &quot;$request_method $uri&quot; $status $body_bytes_sent';
+access_log /var/log/nginx/access.log no_query;
+</code></pre>
+<p><strong>Replace every <code>access_log</code> that you already have</strong>, do not add this one beside it. nginx writes to all
+of them on the same level, and one in a <code>server</code> or <code>location</code> block is used instead of the one in <code>http</code>.</p>
+</li>
+<li><p>Do not let a cache store it. It is sent with <code>Cache-Control: no-store</code> and <code>Referrer-Policy: no-referrer</code>.</p>
+</li>
+</ul>
+<h3 id="if-you-use-a-content-security-policy">If you use a Content Security Policy</h3>
+<p>A policy with <code>form-action 'self'</code> blocks the way to the gateway: the browser also checks the address
+that a form's answer redirects to. The payment has been started by then, but the payer stays on your
+page and nothing seems to happen. We saw this in Chrome 159. <code>default-src</code> does not matter here.</p>
+<p>Add the address of the gateway's page. For Stripe:</p>
+<pre><code>form-action 'self' https://checkout.stripe.com
+</code></pre>
+<p>If your Stripe account has its own domain for the payment page, add that one instead. Without a
+<code>form-action</code>, there is nothing to do.</p>
+<h2 id="trying-it-without-a-gateway">Trying it without a gateway</h2>
+<p><code>testGateway()</code> takes no money. Its page has the buttons <strong>Pay</strong>, <strong>Fail</strong> and <strong>Cancel</strong>. Give it a route:</p>
+<pre><code class="language-js">// src/routes/payments/test/+server.js
+import { error } from '@sveltejs/kit';
+import { pay } from '#lib/server/payments.js';
+
+function checkout({ request }) {
+  const gateway = pay.gateways.get('test');
+  if (!gateway) error(404);   // the site uses a real one
+  return gateway.handleCheckout(request);
+}
+
+export { checkout as GET, checkout as POST };
+</code></pre>
+<p>It keeps its payments in memory. After a restart it does not know them any more, and neither does the
+<code>gluon-payments</code> command, which is a process of its own. <code>reconcile</code> therefore reports them as not found.</p>
+<p>With <code>NODE_ENV=production</code>, the test gateway is refused. <code>GLUON_ALLOW_TEST_PAYMENTS=true</code> allows it, for testing a
+production build on your own machine. Never set it on a real site.</p>
+<h2 id="stripe">Stripe</h2>
+<h3 id="keys">Keys</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Variable in the example</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>STRIPE_SECRET_KEY</code></td>
+  <td>A secret key (<code>sk_test_…</code>, <code>sk_live_…</code>) or a restricted one (<code>rk_test_…</code>, <code>rk_live_…</code>).</td>
+</tr>
+<tr>
+  <td><code>STRIPE_WEBHOOK_SECRET</code></td>
+  <td>The signing secret of the webhook endpoint (<code>whsec_…</code>).</td>
+</tr>
+</tbody>
+</table></div>
+<p>The beginning of the key says whether payments are tests or live. Each payment stores this as its
+<strong>mode</strong>, and the two are never mixed. Test and live mode have separate webhook endpoints, each with its
+own secret.</p>
+<p>A <strong>restricted key</strong> is safer. It needs:</p>
+<ul>
+<li>Checkout Sessions: write (and read);</li>
+<li>PaymentIntents: read;</li>
+<li>Charges: read.</li>
+</ul>
+<p><strong>Without the last two, donors are charged, but their payments never become paid in Gluon.</strong> They get no
+receipt, and the thank-you page keeps saying that the payment is not confirmed. The log then says that the key
+probably cannot read charges or payment intents, or that Stripe refused the key: <code>stripe answered with status 403 …: it refused the key</code>. Correct the key and restart the site. Then run
+<a href="#reconciliation"><code>reconcile</code></a> for the days since, which marks these payments as paid.</p>
+<h3 id="webhook">Webhook</h3>
+<p>Add an endpoint in Stripe's dashboard:</p>
+<ul>
+<li><strong>Address:</strong> <code>https://&lt;your site&gt;/payments/webhook/stripe</code></li>
+<li><strong>Events:</strong><ul>
+<li><code>checkout.session.completed</code></li>
+<li><code>checkout.session.async_payment_succeeded</code></li>
+<li><code>checkout.session.async_payment_failed</code></li>
+<li><code>checkout.session.expired</code></li>
+<li><code>charge.refunded</code></li>
+<li><code>refund.updated</code></li>
+<li><code>refund.failed</code></li>
+<li><code>charge.dispute.created</code></li>
+</ul>
+</li>
+</ul>
+<p>A webhook is only a hint. Gluon asks Stripe for the payment's state and stores that answer, so a
+repeated, late or lost webhook does no harm.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Answer</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>200</td>
+  <td>Everything is saved.</td>
+</tr>
+<tr>
+  <td>400</td>
+  <td>The signature is wrong or more than 5 minutes old. Check the secret and the server's clock.</td>
+</tr>
+<tr>
+  <td>404</td>
+  <td>The site has no gateway of that name.</td>
+</tr>
+<tr>
+  <td>413</td>
+  <td>The body is over 1 MB.</td>
+</tr>
+<tr>
+  <td>500</td>
+  <td>Something failed; the log says what. Stripe sends it again.</td>
+</tr>
+</tbody>
+</table></div>
+<p>SvelteKit itself answers 403 to webhooks that are sent like a form. Stripe sends JSON, so this does not
+concern it.</p>
+<h3 id="replacing-the-webhook-secret">Replacing the webhook secret</h3>
+<p>Give the adapter both secrets while you change over:</p>
+<pre><code class="language-js">webhookSecret: [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_WEBHOOK_SECRET_OLD].filter(Boolean)
+</code></pre>
+<ol>
+<li>Roll the secret in Stripe's dashboard, and let the old one stay valid for a day.</li>
+<li>Set both variables and restart the site.</li>
+<li>When the old secret has expired, remove it and restart again.</li>
+</ol>
+<p>Webhooks lost in between are made up for by the background check.</p>
+<h3 id="currencies-and-amounts">Currencies and amounts</h3>
+<ul>
+<li><strong>Currencies with three decimals are refused</strong> (BHD, JOD, KWD, OMR and TND). Stripe's documentation does
+not say how it counts their amounts, and a wrong guess would charge ten times too much.</li>
+<li>MGA is taken only in whole ariary, because Stripe has no decimals for it.</li>
+<li>Which other currencies you can use depends on the country of your Stripe account.</li>
+<li>When the site starts, the log warns about a configured currency that no gateway takes. The site still
+starts, and <code>pay.start</code> refuses that currency.</li>
+<li>Stripe's <strong>Adaptive Pricing is off</strong> for these payments. The payer is charged the amount and the
+currency that you asked for.</li>
+</ul>
+<p>A payment page lasts 60 minutes.</p>
+<h3 id="first-tries-in-test-mode">First tries in test mode</h3>
+<p>Use a test key, and Stripe's test card <code>4242 4242 4242 4242</code>. On your own machine, Stripe's command line
+passes webhooks on, and prints the secret to use:</p>
+<pre><code class="language-bash">stripe listen --forward-to localhost:5173/payments/webhook/stripe
+</code></pre>
+<ol>
+<li><strong>One donation</strong>, to the thank-you page. Compare the amount in Stripe with the one in Gluon.</li>
+<li><strong>A lost webhook.</strong> Stop <code>stripe listen</code>, pay, and close the browser before it returns. Within a few
+minutes the background check finds the payment.</li>
+<li><strong>A partial refund</strong> in Stripe's dashboard. <strong>Refunded</strong> changes on the payment in Gluon.</li>
+<li><strong><code>pnpm exec gluon-payments reconcile</code>.</strong> It should find no differences.</li>
+<li><strong>A restricted key</strong>, if you use one: repeat 1 and 3 with it.</li>
+</ol>
+<p><strong>Before you allow a currency with three decimals</strong>, somebody has to change the adapter, and first
+confirm in test mode that a <code>unit_amount</code> of 1000 is shown and charged as 1.000 and not as 10.00, that
+<code>amount_total</code> and <code>amount_refunded</code> count the same way, and whether the last digit must be 0.</p>
+<h2 id="receipts">Receipts</h2>
+<p>A paid payment gets a number such as <code>R-2026-7K3M9QXD</code>, and an email in the payer's language. Emails go
+out through <a href="auth.html#sending-email"><code>config.email</code></a>. Without it they stay queued, and production warns
+when it starts.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th><code>receipts</code></th>
+  <th>Default</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>organization</code></td>
+  <td>none</td>
+  <td>Your name, by language: <code>{ en: 'Example Aid', ar: '…' }</code>.</td>
+</tr>
+<tr>
+  <td><code>timeZone</code></td>
+  <td><code>'UTC'</code></td>
+  <td>For the date, such as <code>'Asia/Dubai'</code>. The receipt names it.</td>
+</tr>
+<tr>
+  <td><code>generateEmail</code></td>
+  <td>built-in text</td>
+  <td><code>({ payment, organization, locale }) =&gt; ({ subject, text, html })</code>: your own text.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The built-in text is Arabic for Arabic locales and English for all others.</p>
+<p><strong>With <code>generateEmail</code>, say yourself that a test is a test.</strong> The built-in text does this for payments in
+test mode; yours replaces all of it:</p>
+<pre><code class="language-js">generateEmail: ({ payment, organization }) =&gt; ({
+  subject: `${payment.mode === 'test' ? 'TEST, no money was taken: ' : ''}Receipt ${payment.receiptNumber}`,
+  text: `${organization} has received ${payment.amountText}. Thank you.`
+})
+</code></pre>
+<p>Good to know:</p>
+<ul>
+<li>Numbers are <strong>unique, but not consecutive</strong>. A receipt is <strong>not a tax invoice</strong>.</li>
+<li>A failed email is tried again after 1, 5, 30 and 120 minutes. Then the receipt is marked as failed.</li>
+<li>A payer can, rarely, get the same receipt twice: when the server stops after sending it and before
+saving that. Both have the same number.</li>
+<li>The date is the day of the charge. For bank payments that take days, that is earlier than the day the
+money was confirmed.</li>
+</ul>
+<p>To send a receipt again:</p>
+<pre><code class="language-bash">pnpm exec gluon-payments receipt --payment &lt;id&gt;
+</code></pre>
+<p>This queues it. A running site sends it within a minute.</p>
+<h2 id="doing-something-when-a-payment-is-paid">Doing something when a payment is paid</h2>
+<pre><code class="language-js">onPaid: async ({ payment, req }) =&gt; {
+  const { campaign } = JSON.parse(payment.metadata ?? '{}');   // given to pay.start
+  await req.cms.create({ collection: 'pledges', data: { campaign, amount: payment.amount }, overrideAccess: true, req });
+}
+</code></pre>
+<p><code>onPaid</code> runs <strong>inside the transaction</strong> that marks the payment as paid. Its changes are saved together
+with the payment, exactly once.</p>
+<ul>
+<li><strong>Pass <code>req</code> to every operation</strong>, or it is not part of the transaction.</li>
+<li><strong>Only change the database.</strong> Send no email and call no other service. If the save fails, <code>onPaid</code> runs
+again, and those cannot be undone.</li>
+<li>If it throws, nothing is saved: the payment stays unpaid in Gluon, and the background check tries again.</li>
+<li><strong>It must end.</strong> Until it does, its transaction stays open and can hold up other payments, and on SQLite it
+holds up all of them. Gluon does not stop it, but logs an error with the payment's id after 30 seconds.</li>
+<li>Do not catch database errors in it. Let them through.</li>
+<li><code>pay.sync</code> and <code>pay.start</code> are refused inside it, as are the other <code>pay</code> methods that write or look
+payments up.</li>
+<li>The <strong>message</strong> of an error it throws is not logged, because it could name the payer. The log has the
+error's name, code and place in the code.</li>
+</ul>
+<h2 id="the-background-check">The background check</h2>
+<p>Every minute, a running site looks up the payments that are due and sends the receipts that are due.</p>
+<ul>
+<li><strong>Open payments:</strong> after 2, 5, 15 and 60 minutes, then hourly until an hour after the payment page has
+expired, then daily for 14 days. After that the payment needs review.</li>
+<li><strong>Paid payments:</strong> after 1, 7, 30, 90 and 180 days, to find refunds and disputes whose webhook was lost.</li>
+</ul>
+<p>Several servers can run it at once. <strong>If your server does not run all the time</strong>, as on serverless hosts,
+set <code>worker: false</code> and schedule the same work:</p>
+<pre><code class="language-cron">* * * * *  cd /srv/site &amp;&amp; pnpm exec gluon-payments sync --env-file /etc/site.env
+</code></pre>
+<p>Read <a href="#running-the-commands-on-a-server">Running the commands on a server</a> first.</p>
+<p>It exits with 1 when a check failed, or when a receipt has failed for good.</p>
+<h2 id="reconciliation">Reconciliation</h2>
+<p><code>reconcile</code> compares your payments with the gateway's records and repairs what was missed. <strong>Schedule it
+daily</strong>, and let your scheduler tell somebody when it exits with 1:</p>
+<pre><code class="language-cron">30 6 * * *  cd /srv/site &amp;&amp; pnpm exec gluon-payments reconcile --env-file /etc/site.env || echo &quot;Payments need attention&quot; | mail -s Payments you@example.com
+</code></pre>
+<pre><code class="language-bash">pnpm exec gluon-payments reconcile                                   # the last 3 days, today included
+pnpm exec gluon-payments reconcile --from 2026-12-01 --to 2026-12-31
+</code></pre>
+<p>Days are in UTC, and a payment belongs to the day it was started. <strong>Payments that need review are reported
+whatever their day</strong>, since most are flagged long after they were started. The log also has a warning, with
+the payment's id and the reason, when a payment is flagged.</p>
+<h3 id="running-the-commands-on-a-server">Running the commands on a server</h3>
+<p><strong>A scheduler does not know your site's variables.</strong> Without them, the command can open a new, empty SQLite
+file and use the test gateway. It then checks nothing that matters. <code>reconcile</code> exits with 1 in that case, but
+<code>sync</code> with 0.</p>
+<ul>
+<li>Give it the site's own settings with <code>--env-file</code>. <code>/etc/site.env</code> is the file of
+<a href="deployment.html#steps-for-each-deploy">the deployment guide</a>.</li>
+<li>That file needs <code>NODE_ENV=production</code>, <code>DATABASE_URL</code>, <code>GLUON_SECRET</code>, <code>STRIPE_SECRET_KEY</code> and
+<code>STRIPE_WEBHOOK_SECRET</code>, and whatever else your <code>cms.config.js</code> reads.</li>
+<li>The user that runs the job must be able to read it.</li>
+</ul>
+<p><strong>Run it once by hand</strong>, as that user, before you rely on it:</p>
+<pre><code class="language-bash">cd /srv/site &amp;&amp; pnpm exec gluon-payments reconcile --env-file /etc/site.env
+</code></pre>
+<pre><code>Payments from 2026-12-20 to 2026-12-22 (UTC): 14 checked, 0 repaired, 0 to review.
+Checked 14 payments with stripe (live).
+No differences.
+</code></pre>
+<p>It must name your real gateway, as <strong>live</strong>, and the number of payments must be what the admin panel shows for
+these days. Payments that never got a payment page are not counted. <code>sync</code> names the gateways too. Both print a
+<strong>warning</strong> when there is no gateway but the test gateway. <code>reconcile</code> then exits with 1, and <code>sync</code> keeps its
+exit code.</p>
+<p><strong>Exit code 0:</strong> nothing needs a person. Repairs alone do not count. <strong>Exit code 1:</strong> a payment needs
+review, a payment is missing from Gluon, the gateway did not answer, the run could not be saved, there is no
+gateway but the test gateway, or <strong>live payments could not be compared</strong> because the site no longer has their
+gateway or its live key.</p>
+<h3 id="reading-the-differences">Reading the differences</h3>
+<p>Each run is also stored under <strong>Reconciliations</strong> in the admin panel.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Reported as</th>
+  <th>Meaning</th>
+  <th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>repaired-paid</code></td>
+  <td>Paid at the gateway, and Gluon did not know. Now it does, and the receipt is on its way.</td>
+  <td>Nothing. If it happens often, check the webhook.</td>
+</tr>
+<tr>
+  <td><code>repaired-refund</code>, <code>repaired-dispute</code></td>
+  <td>A refund or a dispute that Gluon did not know.</td>
+  <td>Nothing in Gluon. Answer disputes at the gateway.</td>
+</tr>
+<tr>
+  <td><code>amount</code></td>
+  <td>Paid, but not the amount in Gluon. It is not marked as paid.</td>
+  <td>Compare the two, and refund or correct it at the gateway.</td>
+</tr>
+<tr>
+  <td><code>currency</code></td>
+  <td>The gateway has another currency. Refunds are then not recorded either.</td>
+  <td>The same.</td>
+</tr>
+<tr>
+  <td><code>not-paid-at-gateway</code></td>
+  <td>Paid in Gluon but not at the gateway, or still open after the last check.</td>
+  <td>Look it up at the gateway.</td>
+</tr>
+<tr>
+  <td><code>not-found-at-gateway</code></td>
+  <td>The gateway does not know it, or has another payment under that reference.</td>
+  <td>Check that the key belongs to the right account.</td>
+</tr>
+<tr>
+  <td><code>unknown-here</code></td>
+  <td>Made by this site, but not in Gluon.</td>
+  <td>Look for a restored backup or a second database. Gluon does not invent the payment.</td>
+</tr>
+<tr>
+  <td><code>gateway-error</code></td>
+  <td>The check itself failed.</td>
+  <td>Read the log, and run it again.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Gluon never undoes a payment by itself. It flags the payment as <strong>Needs review</strong>, and <code>reconcile</code> reports it
+until a person has dealt with it:</p>
+<pre><code class="language-bash">pnpm exec gluon-payments resolve --payment &lt;id&gt; --reason &lt;reason&gt;
+</code></pre>
+<p><code>reconcile</code> prints the whole command. The reasons are <code>amount-mismatch</code>, <code>currency-mismatch</code>,
+<code>not-paid-at-gateway</code>, <code>not-found-at-gateway</code>, <code>id-mismatch</code> and <code>still-open</code>. If the payment meanwhile
+needs review for another reason, nothing changes and the exit code is 1. A resolved reason is not raised
+again for that payment.</p>
+<p><strong>Resolving only clears the flag.</strong> A payment that was not marked as paid, such as one with a wrong amount, can
+stay <code>pending</code>. The payer has no receipt, and their page keeps saying that the payment is not confirmed. Contact
+the payer yourself.</p>
+<p><strong>Payments that are missing from Gluon:</strong> when a genuine webhook names a payment that this site made and Gluon
+does not have, it is listed in the admin panel under <strong>Payment events</strong>, as <code>unknown payment</code>. <code>reconcile</code> does
+not read these entries. It finds such payments only through the gateway's <code>list</code>.</p>
+<h2 id="stolen-cards">Stolen cards</h2>
+<p>Criminals use open donation forms to find out which stolen cards still work, with many small payments.</p>
+<ul>
+<li><strong>Limits are always on.</strong> One address can start 10 payments in 10 minutes, and one network 50 (a <code>/24</code>
+for IPv4, a <code>/64</code> for IPv6). Change them with <code>limits.max</code>, <code>limits.window</code> (seconds) and
+<code>limits.perNetwork</code> (how many times <code>max</code> a network gets).</li>
+<li>Offices and mobile carriers put many people on one network. For an event where everybody donates from
+the same Wi-Fi, raise both limits for that day.</li>
+<li><strong>Behind a proxy, set <a href="deployment.html#behind-a-reverse-proxy"><code>trustedProxies</code></a></strong>. Otherwise all visitors
+seem to have one address and share one limit.</li>
+<li>With several servers, <a href="auth.html#stores">share the counters</a>.</li>
+<li><strong>Turn on the gateway's own fraud checks</strong> (Stripe Radar). They see the cards; Gluon does not.</li>
+<li>Set a sensible <code>min</code>. Tests are usually made with very small amounts.</li>
+</ul>
+<h2 id="personal-data-and-backups">Personal data and backups</h2>
+<ul>
+<li>Gluon stores the payer's name, email address and language, and what you put in <code>metadata</code>. It never has
+card data.</li>
+<li>Names and email addresses are not in the log, in <code>payment-events</code> or in the reconciliations. Webhook
+bodies are not stored at all.</li>
+<li>Only users that <code>access.read</code> allows can see payments.</li>
+<li><strong>Nothing is deleted by itself.</strong> Decide how long you keep names and addresses. A script can clear them
+with the Local API and <code>overrideAccess: true</code>. Do it after the last check, 180 days after the payment.</li>
+<li><a href="deployment.html#backups">Backups</a> contain the payments. Keep them encrypted, and no longer than your
+privacy policy allows.</li>
+<li>After restoring a backup, run <code>reconcile</code> for the time since it was made. It repairs the payments that
+are in the backup, and lists the later ones as <code>unknown-here</code>.</li>
+</ul>
+<h2 id="writing-an-adapter">Writing an adapter</h2>
+<p>An adapter is an object. All names and formats of the gateway stay inside it.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>name</code></td>
+  <td>Lowercase letters, digits and hyphens. It is in the webhook's address and on each payment.</td>
+</tr>
+<tr>
+  <td><code>mode</code></td>
+  <td><code>'live'</code> or <code>'test'</code>.</td>
+</tr>
+<tr>
+  <td><code>testOnly</code></td>
+  <td>Optional. <code>true</code> if it never takes money: production then refuses it.</td>
+</tr>
+<tr>
+  <td><code>supports(currency)</code></td>
+  <td>Whether it takes a currency.</td>
+</tr>
+<tr>
+  <td><code>whyNot(currency)</code></td>
+  <td>Optional. Why it does not take one, as the end of a sentence, or <code>null</code>.</td>
+</tr>
+<tr>
+  <td><code>checkAmount(amount, currency)</code></td>
+  <td>Optional. What is wrong with an amount, in words for the payer, or <code>null</code>. Asked before a payment is stored.</td>
+</tr>
+<tr>
+  <td><code>createCheckout(checkout)</code></td>
+  <td>Makes the payment page. Gives <code>{ ref, url }</code>. Repeating it with the same <code>id</code> must give the same one. If the gateway cannot do that, tell the <a href="#the-contract-suite">contract suite</a>.</td>
+</tr>
+<tr>
+  <td><code>fetch(ref)</code></td>
+  <td>The payment's state now, as a snapshot.</td>
+</tr>
+<tr>
+  <td><code>readWebhook({ headers, rawBody })</code></td>
+  <td>Checks that the webhook is genuine, and gives <code>{ refs }</code>.</td>
+</tr>
+<tr>
+  <td><code>list({ from, to })</code></td>
+  <td>Optional. The snapshots of all payments made from <code>from</code> until <code>to</code> (not included), as an async iterable. It must give something at least every 30 seconds, or <code>reconcile</code> gives it up: after each page without a payment of Gluon's, give a snapshot with <code>paymentId: null</code>, which is ignored. Without <code>list</code>, <code>reconcile</code> cannot find payments that are missing from Gluon, and says so.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>checkout</code> has <code>id</code>, <code>site</code>, <code>amount</code>, <code>currency</code>, <code>purpose</code>, <code>description</code>, <code>payer</code>, <code>locale</code>, <code>returnUrl</code>,
+<code>cancelUrl</code> and <code>expiresAt</code>. Send <code>id</code> and <code>site</code> along, so that you can read them back.</p>
+<p><strong>A snapshot</strong> has these fields:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>ref</code></td>
+  <td>The gateway's reference, as <code>createCheckout</code> gave it.</td>
+</tr>
+<tr>
+  <td><code>paymentId</code>, <code>site</code></td>
+  <td>The <code>id</code> and <code>site</code> from the checkout, read back. If they differ from the payment's, it is flagged and nothing else changes.</td>
+</tr>
+<tr>
+  <td><code>state</code></td>
+  <td><code>'open'</code>, <code>'paid'</code>, <code>'failed'</code> or <code>'expired'</code>.</td>
+</tr>
+<tr>
+  <td><code>amount</code>, <code>currency</code></td>
+  <td>What was charged.</td>
+</tr>
+<tr>
+  <td><code>refunded</code></td>
+  <td>The total refunded so far, 0 if nothing.</td>
+</tr>
+<tr>
+  <td><code>disputed</code></td>
+  <td><code>true</code> or <code>false</code>.</td>
+</tr>
+<tr>
+  <td><code>paidAt</code></td>
+  <td>An ISO date, or <code>null</code>.</td>
+</tr>
+<tr>
+  <td><code>paymentRef</code></td>
+  <td>The gateway's name for the payment itself. Required once it is paid, and <code>null</code> before that if there is none yet. If the gateway has only one name, give <code>ref</code> again. It is on the receipt.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If the gateway does not say what was refunded, throw an error. A 0 would delete a refund that is
+already recorded.</p>
+<p><strong>Each entry of <code>refs</code></strong> has a <code>ref</code>, or a <code>paymentRef</code> if the webhook has only that. Add <code>paymentId</code> and
+<code>site</code> when the webhook has them. <code>paymentId</code> finds a payment whose reference is not saved yet. Without
+<code>site</code>, a payment that is not in Gluon is ignored, because sites can share an account.</p>
+<p>Three helpers come from <code>@gluon-cms/payments</code>:</p>
+<ul>
+<li><code>gatewayFetch(url, init, { name })</code> makes a request, gives up after 15 seconds and reads the JSON.</li>
+<li><code>GatewayError(message, { retryable, notFound })</code> is for a gateway that gives no usable answer. <code>fetch</code>
+must throw it with <code>notFound: true</code> for a payment the gateway does not know. Its message is logged, so
+keep keys, addresses and payer data out of it.</li>
+<li><code>WebhookRefused</code> is for a webhook that is not genuine.</li>
+</ul>
+<p>Compare signatures in constant time, with <code>timingSafeEqual</code> from <code>node:crypto</code>. Amounts are in ISO 4217
+smallest units on Gluon's side; convert them if the gateway counts differently.</p>
+<h3 id="the-contract-suite">The contract suite</h3>
+<p>Every adapter must pass the same tests. Give them your test runner's functions, and a way to act on a
+stand-in for the gateway:</p>
+<pre><code class="language-js">import { describe, it, expect } from 'vitest';
+import { testGatewayContract } from '@gluon-cms/payments/testing';
+
+testGatewayContract({ describe, it, expect }, async () =&gt; {
+  const fake = makeFakeGateway();   // yours: answers like the gateway
+  return {
+    gateway: myGateway({ apiKey: 'test', fetch: fake.fetch }),
+    pay: (ref) =&gt; fake.pay(ref),
+    refund: (ref, amount) =&gt; fake.refund(ref, amount),   // the total refunded
+    fail: (ref) =&gt; fake.fail(ref),                       // optional
+    expire: (ref) =&gt; fake.expire(ref),                   // optional
+    webhookFor: (ref, secret) =&gt; fake.webhookFor(ref, secret)   // { headers, rawBody }
+  };
+});
+</code></pre>
+<p>When the suite gives <code>webhookFor</code> a secret, sign with that one: it checks that the adapter refuses it.
+Without <code>fail</code> or <code>expire</code>, those states are not tested.</p>
+<p>If the gateway cannot repeat <code>createCheckout</code> with the same <code>id</code>, add <code>repeatable: false</code> to what you return.
+The suite then leaves out that one test. All the others stay, and so does the <code>paymentRef</code> of a paid payment.</p>
+<h3 id="n-genius-online-compared-with-stripe">N-Genius Online compared with Stripe</h3>
+<p>N-Genius (Network International) is common in the UAE. There is no adapter for it yet. The interface was
+checked against its public documentation:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th>Stripe</th>
+  <th>N-Genius Online</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Webhook delivery</td>
+  <td>Tried again for up to three days</td>
+  <td><strong>Sent once</strong></td>
+</tr>
+<tr>
+  <td>Proof that it is genuine</td>
+  <td>A signature over the body, with a time</td>
+  <td>An optional fixed header value</td>
+</tr>
+<tr>
+  <td>Look up one payment</td>
+  <td>Yes</td>
+  <td>Yes</td>
+</tr>
+<tr>
+  <td>List the payments of a period</td>
+  <td>Yes</td>
+  <td>Not found in the public documentation</td>
+</tr>
+</tbody>
+</table></div>
+<p>What follows from that:</p>
+<ul>
+<li>A lost webhook is made up for only by the background check. A refund can therefore show up late: at the
+next planned check, 1, 7, 30, 90 or 180 days after the payment.</li>
+<li>Without <code>list</code>, <code>reconcile</code> cannot find payments that are missing from Gluon.</li>
+<li>Always set the fixed header value, and let the adapter refuse webhooks without it.</li>
+</ul>
+<h2 id="commands">Commands</h2>
+<p>Run them in the app's folder with <code>pnpm exec</code>. They read <code>cms.config.js</code>, and <code>.env</code> if there is one;
+<code>--config &lt;file&gt;</code> and <code>--env-file &lt;file&gt;</code> choose others. On a server, they need
+<a href="#running-the-commands-on-a-server">the site's own variables</a>: add <code>--env-file /etc/site.env</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>gluon-payments reconcile [--from &lt;date&gt;] [--to &lt;date&gt;]</code></td>
+  <td>Compare with the gateways, and repair. Default: the last 3 days. Payments that need review are named whatever their day.</td>
+</tr>
+<tr>
+  <td><code>gluon-payments sync</code></td>
+  <td>One background check.</td>
+</tr>
+<tr>
+  <td><code>gluon-payments receipt --payment &lt;id&gt;</code></td>
+  <td>Queue a receipt again.</td>
+</tr>
+<tr>
+  <td><code>gluon-payments resolve --payment &lt;id&gt; --reason &lt;reason&gt;</code></td>
+  <td>A person has dealt with a payment that needed review.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="limits">Limits</h2>
+<ul>
+<li>One-time payments only: no subscriptions, saved cards or carts.</li>
+<li>No tax invoices.</li>
+<li>Refunds are made in the gateway's dashboard. Gluon records them.</li>
+<li>Bank payouts and the gateway's fees are not matched. &quot;Reconciliation&quot; here means Gluon's records against
+the gateway's.</li>
+<li>A gateway whose webhooks are sent like a form needs its own solution, because SvelteKit refuses them.</li>
+<li><code>setLogOutput</code> called by a built site may not reach the messages of this package, for the same reason
+that error classes differ. They are written to the console, with secrets removed.</li>
+</ul>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../payments.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html" aria-current="page">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

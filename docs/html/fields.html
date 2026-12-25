@@ -1,0 +1,246 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Field reference | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="field-reference">Field reference</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#options-every-data-field-accepts">Options every data field accepts</a></li><li><a href="#types">Types</a></li><li><a href="#layout-fields">Layout fields</a></li><li><a href="#localized-fields">Localized fields</a></li><li><a href="#helpers">Helpers</a></li></ul></details></nav>
+<p>Every field has a <code>name</code> (letters, digits and <code>_</code>, starting with a letter) and a <code>type</code>.</p>
+<h2 id="options-every-data-field-accepts">Options every data field accepts</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>label</code></td>
+  <td>Shown in the admin. Default: from the name (<code>publishedAt</code> → &quot;Published at&quot;). String or <code>{ en, ar }</code>.</td>
+</tr>
+<tr>
+  <td><code>required</code></td>
+  <td>Must have a value. Empty strings, empty arrays and empty rich text count as missing. A checkbox set to <code>false</code> counts as a value.</td>
+</tr>
+<tr>
+  <td><code>unique</code></td>
+  <td>No two documents may share the value. Checked before saving and enforced by a database index. For a <code>localized</code> field, uniqueness is per locale. Not allowed inside arrays and blocks, or on <code>hasMany</code> fields.</td>
+</tr>
+<tr>
+  <td><code>index</code></td>
+  <td>Add a database index (for fields you filter or sort on often).</td>
+</tr>
+<tr>
+  <td><code>localized</code></td>
+  <td>One value per locale (see below).</td>
+</tr>
+<tr>
+  <td><code>defaultValue</code></td>
+  <td>A value, or a function <code>({ user, locale }) =&gt; value</code>. Applied on create, and to new array rows and blocks.</td>
+</tr>
+<tr>
+  <td><code>validate</code></td>
+  <td><code>(value, { data, siblingData, path, field, operation, id, user, req }) =&gt; true \| 'message'</code>. May be async. Runs after the built-in checks pass.</td>
+</tr>
+<tr>
+  <td><code>access</code></td>
+  <td><code>{ read, create, update }</code>, functions returning <code>true</code> / <code>false</code>. See <a href="config.html#access-control">config.md</a>.</td>
+</tr>
+<tr>
+  <td><code>hidden</code></td>
+  <td>Never returned by any API and cannot be queried.</td>
+</tr>
+<tr>
+  <td><code>admin</code></td>
+  <td>Admin panel options: description, placeholder, sidebar position, width in rows, conditions and more. See <a href="admin.html#field-options">admin.md</a>.</td>
+</tr>
+<tr>
+  <td><code>custom</code></td>
+  <td>Your own data.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Validation runs the same way everywhere: Local API, REST API and admin panel. All errors in a
+document are reported together, each with a dotted <code>path</code> such as <code>layout.2.heading</code>.</p>
+<h2 id="types">Types</h2>
+<h3 id="text-textarea"><code>text</code>, <code>textarea</code></h3>
+<p>Strings. Options: <code>minLength</code>, <code>maxLength</code>. Surrounding whitespace counts toward the length.
+A required text field rejects whitespace-only values.</p>
+<h3 id="email"><code>email</code></h3>
+<p>A string, trimmed and lowercased when saved, and checked for a valid shape.</p>
+<h3 id="number"><code>number</code></h3>
+<p>Options: <code>min</code>, <code>max</code>, <code>integer: true</code> for whole numbers only. Strings like <code>&quot;5&quot;</code> are rejected,
+not converted.</p>
+<h3 id="checkbox"><code>checkbox</code></h3>
+<p><code>true</code> or <code>false</code>.</p>
+<h3 id="select"><code>select</code></h3>
+<pre><code class="language-js">{ name: 'range', type: 'select', options: ['still', 'sparkling'] }
+{ name: 'range', type: 'select', options: [{ value: 'still', label: { en: 'Still', ar: 'طبيعية' } }] }
+{ name: 'sizes', type: 'select', hasMany: true, options: [...], maxRows: 3 }
+</code></pre>
+<p>With <code>hasMany</code>, the value is an array of distinct options; <code>minRows</code> / <code>maxRows</code> limit its
+length.</p>
+<h3 id="date"><code>date</code></h3>
+<p>Accepts an ISO 8601 string or a <code>Date</code>; stored and returned as an ISO string in UTC.</p>
+<h3 id="richtext"><code>richText</code></h3>
+<p>A structured document (<code>{ type: 'doc', content: [...] }</code>, the Tiptap/ProseMirror format), never
+raw HTML. Required means at least some text.</p>
+<pre><code class="language-js">{
+  name: 'body',
+  type: 'richText',
+  localized: true,
+  features: {
+    headings: [2, 3],              // allowed heading levels, or false (default [2, 3, 4])
+    bold: true, italic: true, underline: true, strike: true,   // default true
+    code: false,                   // inline code (default false)
+    lists: true, blockquote: true, horizontalRule: true,       // default true
+    links: true,                   // links to web addresses (default true)
+    internalLinks: ['pages', 'insights'],  // collections editors can link to (default none)
+    uploads: ['media']             // upload collections whose files can be placed in the text (default none)
+  }
+}
+</code></pre>
+<p><code>features</code> decides both what the editor's toolbar offers and what the server accepts: a value with
+a heading level, mark or element the field does not allow is a validation error, in the Local
+API and the REST API as well as the admin panel. Unknown attributes are dropped when saving.</p>
+<ul>
+<li><strong>Links</strong> must start with <code>http://</code>, <code>https://</code>, <code>mailto:</code> or <code>tel:</code>, or be a path on the site
+(<code>/contact</code>, <code>#top</code>). <code>javascript:</code>, <code>data:</code> and protocol-relative (<code>//…</code>) links are refused.
+A link is stored as <code>{ type: 'link', attrs: { href, newTab? } }</code>.</li>
+<li><strong>Links to documents</strong> are stored as <code>{ type: 'internalLink', attrs: { relationTo, value: id } }</code>
+marks; <strong>embedded files</strong> as <code>{ type: 'upload', attrs: { relationTo, value: id } }</code> nodes. Both
+must point to documents that exist, are loaded by <code>depth</code> like relationships (the populated
+document replaces the id, subject to read access), and are cleaned up when the target is
+deleted permanently: the link becomes plain text, the embedded file is removed. A target in the
+<a href="config.html#trash">trash</a> stays linked.</li>
+<li><strong>Direction:</strong> the format stores no direction. Gluon's renderers and the editor set
+<code>dir=&quot;auto&quot;</code> on every paragraph, heading and list item, so each line follows its own language.</li>
+</ul>
+<p>Showing rich text on the site — the <code>RichText</code> Svelte component (no <code>{@html}</code> needed):</p>
+<pre><code class="language-svelte">&lt;script&gt;
+  import { RichText } from 'gluon-cms/components';
+  let { data } = $props();
+&lt;/script&gt;
+
+&lt;RichText value={data.insight.body} internalHref={(ref) =&gt; `/${ref.relationTo}/${ref.value.slug}`} /&gt;
+</code></pre>
+<p><code>internalHref</code> turns a link to a document into a URL (<code>ref.value</code> is the populated document when
+the page loaded it with <code>depth: 1</code> or more); return <code>null</code> to leave the text unlinked. Pass an
+<code>upload</code> snippet to render embedded files yourself; by default images render with <code>&lt;Image&gt;</code> and
+other files as a link. Outside Svelte, <code>richTextToHTML(value, { internalHref })</code> and
+<code>richTextToPlainText(value, { maxLength })</code> from <code>gluon-cms/client</code> do the same (all text is
+escaped).</p>
+<h3 id="relationship"><code>relationship</code></h3>
+<p>A link to entries in other collections.</p>
+<pre><code class="language-js">{ name: 'author', type: 'relationship', relationTo: 'users' }                   // one
+{ name: 'related', type: 'relationship', relationTo: 'products', hasMany: true } // many, ordered
+{ name: 'link', type: 'relationship', relationTo: ['pages', 'insights'] }        // polymorphic
+{ name: 'category', type: 'relationship', relationTo: 'categories',
+  filterOptions: { active: { equals: true } } }                                  // limited choices
+</code></pre>
+<ul>
+<li>Single target: the value is the target's <code>id</code>.</li>
+<li>Polymorphic (<code>relationTo</code> is an array): the value is <code>{ relationTo: 'pages', value: id }</code>.</li>
+<li>Saving a missing target is a validation error. You may pass populated documents back in; their
+ids are stored.</li>
+<li>Reading: <code>depth</code> decides how far relationships are loaded (see
+<a href="local-api.html#depth">local-api.md</a>).</li>
+<li>Deleting a target permanently: single links become <code>null</code>, and the id is removed from <code>hasMany</code>
+lists, in arrays and blocks too. Moving it to the <a href="config.html#trash">trash</a> keeps the links.</li>
+<li><code>filterOptions</code> limits which documents may be chosen: a <code>where</code> object, or a function
+<code>({ relationTo, data, siblingData, user, req }) =&gt; where | true | false</code> (<code>true</code>: anything,
+<code>false</code>: nothing). It is enforced when saving (choosing anything else is the error &quot;This
+choice is not allowed here.&quot;) and applied to the admin panel's search, so editors are only
+offered allowed documents. With several target collections the function runs once per
+collection.</li>
+</ul>
+<p>In the admin panel, a relationship is a list of the chosen documents (each linking to its own
+edit page) and a search box: type to search the target's <code>listSearchableFields</code>, then Down/Up
+and Enter to choose. <code>hasMany</code> lists can be reordered with the move buttons.</p>
+<h3 id="upload"><code>upload</code></h3>
+<p>Like a single or <code>hasMany</code> relationship (including <code>filterOptions</code>), but <code>relationTo</code> must be an
+upload collection. The admin panel shows thumbnails and offers <strong>Upload new</strong>, which uploads a
+file into the target collection without leaving the page. See <a href="media.html">media.md</a> for upload
+collections, and the <code>Image</code> component for showing images on the site.</p>
+<h3 id="group"><code>group</code></h3>
+<p>Nests fields under one name: <code>{ name: 'minerals', type: 'group', fields: [...] }</code> gives
+<code>doc.minerals.calcium</code>. Group fields are real database columns (<code>minerals_calcium</code>), so you can
+filter and sort on them. A <code>localized</code> group makes every field inside it localized.</p>
+<h3 id="array"><code>array</code></h3>
+<p>Repeating rows of fields: <code>{ name: 'links', type: 'array', fields: [...], minRows, maxRows }</code>.
+Each row gets an <code>id</code> that stays stable as rows are reordered. Arrays are stored as JSON.</p>
+<h3 id="blocks"><code>blocks</code></h3>
+<p>A list of sections the editor picks from:</p>
+<pre><code class="language-js">{
+  name: 'layout',
+  type: 'blocks',
+  localized: true,
+  blocks: [
+    { slug: 'hero', fields: [{ name: 'heading', type: 'text', required: true }] },
+    { slug: 'productGrid', fields: [{ name: 'products', type: 'relationship', relationTo: 'products', hasMany: true }] }
+  ]
+}
+</code></pre>
+<p>Each item is <code>{ id, blockType: 'hero', blockName?, ...fields }</code>. Blocks are stored as JSON.
+A block may have <code>labels: { singular, plural }</code> and <code>admin: { description }</code>, which the admin
+panel shows when an editor adds a block. In the admin panel, blocks are edited like array rows
+(move, duplicate, remove, collapse), and <strong>Add block</strong> asks which kind to add.</p>
+<p><strong>Inside arrays and blocks:</strong> <code>localized</code> and <code>unique</code> are not allowed on individual fields
+(localize the whole array or blocks field instead), and the names <code>id</code>, <code>blockType</code> and
+<code>blockName</code> are reserved. You can filter on scalar values inside them
+(<code>where: { 'layout.blockType': { equals: 'hero' } }</code>), but not sort.</p>
+<blockquote>
+<p><strong>Modelling rule.</strong> Anything you will filter, sort or compare across documents belongs in
+top-level fields, groups or its own collection, not in an array or block. Example: product
+minerals are a group of number fields, not an array of rows.</p>
+</blockquote>
+<h2 id="layout-fields">Layout fields</h2>
+<p><code>row</code>, <code>collapsible</code> and <code>tabs</code> only arrange the admin form. Their fields are stored as if they
+were at the same level.</p>
+<pre><code class="language-js">{ type: 'row', fields: [...] }
+{ type: 'collapsible', label: 'Advanced', fields: [...] }
+{ type: 'tabs', tabs: [{ label: 'Content', fields: [...] }, { label: 'SEO', fields: [...] }] }
+</code></pre>
+<h2 id="localized-fields">Localized fields</h2>
+<p>With <code>localized: true</code>, each locale has its own value. Writes go to one locale at a time
+(<code>locale</code> in the call; default: the default locale). Reads return one locale, falling back to the
+default locale for empty values, or every locale with <code>locale: 'all'</code>:</p>
+<pre><code class="language-js">await cms.findByID({ collection: 'insights', id, locale: 'all' });
+// { title: { en: 'Water', ar: 'الماء' }, slug: 'water', ... }
+</code></pre>
+<p><code>required</code> is checked in the locale being saved.</p>
+<h2 id="helpers">Helpers</h2>
+<h3 id="slugfieldoptions"><code>slugField(options)</code></h3>
+<pre><code class="language-js">slugField({ name: 'slug', from: 'title', required: true })
+</code></pre>
+<p>A unique, indexed text field that only accepts lowercase <code>a–z</code>, digits and single hyphens. The
+admin fills it from <code>from</code> while you type, on new entries in the default language (it stops once you edit the slug yourself). It is not localized: Arabic pages use the same slug as
+English (<code>/ar/insights/water-quality</code>).</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../fields.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html" aria-current="page">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

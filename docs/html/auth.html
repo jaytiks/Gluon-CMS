@@ -1,0 +1,484 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Authentication | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="authentication">Authentication</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#options">Options</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#signing-in">Signing in</a></li><li><a href="#two-factor-authentication">Two-factor authentication</a></li><li><a href="#sessions-and-the-cookie">Sessions and the cookie</a></li><li><a href="#password-reset">Password reset</a></li><li><a href="#logs-and-redaction">Logs and redaction</a></li><li><a href="#the-first-user">The first user</a></li><li><a href="#api-keys">API keys</a></li><li><a href="#rate-limits">Rate limits</a></li><li><a href="#using-the-signed-in-user-in-your-pages">Using the signed-in user in your pages</a></li></ul></details></nav>
+<p>Any collection with <code>auth</code> is an <strong>auth collection</strong>: its documents are accounts that can sign
+in with an email and a password. Most sites have one, <code>users</code>.</p>
+<pre><code class="language-js">{
+  slug: 'users',
+  auth: true,                     // or an options object, below
+  admin: { useAsTitle: 'name' },
+  access: {
+    read: ({ user }) =&gt; Boolean(user),
+    create: isAdmin,
+    // admins edit anyone; everyone else only themselves
+    update: ({ user }) =&gt; (isAdmin({ user }) ? true : { id: { equals: user?.id } }),
+    delete: isAdmin
+  },
+  fields: [
+    { name: 'name', type: 'text', required: true },
+    { name: 'roles', type: 'select', hasMany: true, options: ['admin', 'editor'], access: { update: isAdmin } }
+  ]
+}
+</code></pre>
+<p>Gluon adds a required, unique <code>email</code> field if you do not define one, and handles <code>password</code>
+itself: it is write-only, stored hashed, never returned and never queryable. Roles are an ordinary
+field; access functions read them from <code>user.roles</code>.</p>
+<p><code>admin.user</code> (top level) names the collection that may sign in to the admin panel. It defaults to
+the first auth collection.</p>
+<h2 id="options">Options</h2>
+<pre><code class="language-js">auth: {
+  tokenExpiration: 604800,   // seconds a session stays valid without use (7 days)
+  maxAge: 2592000,           // seconds a session can last at most, however active (30 days)
+  maxLoginAttempts: 5,       // failed logins before the account is locked; 0 = never lock
+  lockTime: 600,             // seconds the lock lasts (10 minutes)
+  password: {
+    minLength: 12,           // at least 8
+    maxLength: 256,
+    hashCost: 131072         // scrypt N; lower it only for tests or very small servers (min 16384)
+  },
+  apiKeys: true,             // let users create API keys
+  forgotPassword: {
+    expiration: 3600,        // seconds a reset link works
+    generateEmail: ({ url, token, user, locale }) =&gt; ({ subject, text, html })   // optional
+  },
+  mfa: {                     // two-factor authentication (below); false turns it off
+    required: false,         // 'admins', 'all' or false (users may still turn it on themselves)
+    isAdmin: ({ user }) =&gt; user.roles?.includes('admin'),   // who counts as an admin (default shown)
+    issuer: 'Example Co.',   // name shown in authenticator apps; default: serverURL's host, else &quot;Gluon CMS&quot;
+    challengeExpiration: 300 // seconds between the password and the code step (60–3600)
+  }
+}
+</code></pre>
+<h2 id="passwords">Passwords</h2>
+<p>Passwords are hashed with scrypt from Node's built-in <code>crypto</code> (N=2¹⁷, r=8, p=1, a random salt per
+password), the parameters OWASP recommends. Each hash takes about 150–200 ms and 128 MiB of memory,
+so at most four run at once. If you raise <code>hashCost</code> later, existing passwords still work and are
+upgraded the next time each user signs in.</p>
+<p>There are no composition rules (digits, symbols…): length is what matters (NIST 800-63B).</p>
+<p>Setting a password:</p>
+<pre><code class="language-js">await cms.create({ collection: 'users', data: { name, email, password }, user: admin });
+await cms.update({ collection: 'users', id, data: { password: 'a new long passphrase' }, user });
+</code></pre>
+<p><strong>Changing your own</strong> password or email address also needs your current password, so that a borrowed
+computer or a stolen session is not enough to take over the account:</p>
+<pre><code class="language-js">await cms.update({ collection: 'users', id: user.id, data: { password }, currentPassword, user });
+</code></pre>
+<p>Without it, or with a wrong one, the update fails with a validation error on <code>currentPassword</code>, and wrong
+ones count toward the <a href="#signing-in">lockout</a>. It is not asked for when someone else with access changes
+the account, or with <code>overrideAccess: true</code>.</p>
+<p>Changing a password ends every other session of that user and cancels any pending reset link.
+The session that made the change stays signed in.</p>
+<h2 id="signing-in">Signing in</h2>
+<p>The REST API and the admin panel use these; you can also call them yourself.</p>
+<pre><code class="language-js">const { user, token, expiresAt } = await cms.login({ collection: 'users', email, password });
+const session = await cms.verifySession(token);   // { user, session, refreshed } or null
+await cms.logout({ token });
+</code></pre>
+<ul>
+<li>A failed login always gets the same message, whether the email is unknown, the password is
+wrong or the account is locked, and takes about the same time. This stops people from finding
+out which emails have accounts.</li>
+<li>After <code>maxLoginAttempts</code> failures in a row the account is locked for <code>lockTime</code>, even for the
+right password. A successful login or a password reset clears the count (with two-factor
+authentication on, only a correct code does; see below).</li>
+<li>Password checks take much memory, so only a few run at once. When more than 100 are waiting,
+sign-in answers <code>429</code>.</li>
+<li>Login, forgot-password and reset-password are also rate-limited <strong>per IP address</strong> (below).</li>
+</ul>
+<h2 id="two-factor-authentication">Two-factor authentication</h2>
+<p>Users can add a second factor: a time-based code (TOTP, RFC 6238: SHA-1, 6 digits, 30 seconds)
+from an authenticator app such as Google Authenticator, Microsoft Authenticator, 1Password or
+Bitwarden, plus ten single-use <strong>recovery codes</strong> for when the phone is lost. It is available in
+every auth collection unless <code>auth.mfa</code> is <code>false</code>, and built on <code>node:crypto</code> only.</p>
+<h3 id="requiring-it">Requiring it</h3>
+<pre><code class="language-js">auth: { mfa: { required: 'admins' } }    // or 'all'
+</code></pre>
+<p>With <code>'admins'</code>, the policy covers users for whom <code>mfa.isAdmin({ user })</code> is true (by default,
+<code>roles</code> includes <code>'admin'</code>; it may be async). A covered user who has not set it up can still sign
+in with their password, but until they set it up:</p>
+<ul>
+<li>every admin page sends them to <strong>Account → Set up two-factor authentication</strong>, and every other
+admin action is refused;</li>
+<li>the REST API refuses their browser session (403) except the auth routes (<code>/me</code>, <code>/logout</code>,
+<code>/mfa/...</code>), so it cannot be used to get around the panel.</li>
+</ul>
+<p>API keys are not affected (programs cannot type codes): existing keys keep working when two-factor
+authentication is turned on, and keys are still created and revoked only from a browser session,
+which with two-factor authentication on has passed the second factor. Revoke keys you no longer
+trust.</p>
+<h3 id="signing-in-1">Signing in</h3>
+<p>With two-factor authentication on, a correct password no longer starts a session:</p>
+<pre><code class="language-js">const first = await cms.login({ collection: 'users', email, password });
+if (first.mfaRequired) {
+  // first = { user: null, mfaRequired: true, mfaToken, expiresAt }
+  const { user, token, expiresAt } = await cms.verifyMfaLogin({ collection: 'users', token: first.mfaToken, code });
+}
+</code></pre>
+<ul>
+<li><code>mfaToken</code> is a <strong>pending sign-in</strong>, not a session: random, stored only as an HMAC, valid for
+<code>challengeExpiration</code> seconds, and exchanged for a session <strong>once</strong>. A new password sign-in
+replaces it.</li>
+<li><code>code</code> is the 6-digit code from the app or a recovery code (<code>k7mqp-2xw9d</code>; case, spaces and the
+dash do not matter).</li>
+<li>One step of clock drift is allowed either way. Each code works <strong>once</strong>: the last time step
+used is stored, and codes from it or earlier steps are refused. Two requests with the same code
+at the same moment cannot both succeed (the check and the update are one compare-and-set
+<code>UPDATE</code>). Each recovery code also works once.</li>
+<li>A wrong code counts toward <code>maxLoginAttempts</code> like a wrong password, and the count is only
+cleared by a correct code (not by the correct password), so codes cannot be guessed by signing
+in again and again. When the account locks, the pending sign-in ends. Code attempts also share
+the per-IP <code>login</code> rate limit.</li>
+</ul>
+<p><strong>Password reset does not bypass it.</strong> <code>resetPassword</code> sets the new password, uses up the link and
+ends every session as usual, but for an account with two-factor authentication it returns a pending
+sign-in (<code>mfaRequired</code>) instead of a session, and leaves the lockout state as it is.</p>
+<h3 id="setting-it-up-turning-it-off">Setting it up, turning it off</h3>
+<pre><code class="language-js">const { secret, uri } = await cms.beginMfaSetup({ user });         // base32 secret + otpauth:// URI
+await cms.getMfaSetup({ user });                                   // the same again (after a reload), or null
+const { recoveryCodes } = await cms.enableMfa({ user, code, keepSessionId });   // shown once
+await cms.mfaStatus({ user });   // { available, enabled, enabledAt, required, pending, recoveryCodesLeft }
+await cms.regenerateRecoveryCodes({ user, code });                 // needs an app code; old codes stop working
+await cms.disableMfa({ user, password, code });                    // code may be a recovery code
+await cms.resetMfa({ collection: 'users', id, user: admin });      // an admin, for someone else
+</code></pre>
+<ul>
+<li>Enrolment only takes effect once a valid code confirms it. Turning it on ends the user's other
+sessions (<code>keepSessionId</code> keeps the current one).</li>
+<li>Turning it off needs the password <strong>and</strong> a current code (or a recovery code); failures count
+toward the lockout, so a stolen session cannot be used to guess them.</li>
+<li><code>resetMfa</code> is for a lost phone without recovery codes. It needs update access to that user, the
+caller must pass <code>mfa.isAdmin</code>, and it is refused for your own account. It also ends that user's
+sessions.</li>
+<li>If <code>auth.mfa</code> is later set to <code>false</code>, enrolled users sign in with their password alone.</li>
+</ul>
+<h3 id="how-it-is-stored">How it is stored</h3>
+<p>Seven credential columns on the collection's table, never document fields (documents can
+neither read nor write them): <code>mfa_secret</code> and <code>mfa_pending_secret</code> (the TOTP secret, AES-256-GCM
+encrypted with a key derived from <code>secret</code> by HKDF-SHA-256, with the collection and user id as
+additional authenticated data so a ciphertext cannot be moved to another account),
+<code>mfa_enabled_at</code>, <code>mfa_last_step</code>, <code>mfa_recovery_codes</code> (JSON array of HMACs of the unused codes),
+<code>mfa_challenge_hash</code> and <code>mfa_challenge_expires_at</code>.</p>
+<blockquote>
+<p><strong>Changing <code>secret</code></strong> makes the stored TOTP secrets and recovery codes unreadable: users with
+two-factor authentication can no longer finish signing in until an admin resets it for them
+(<code>resetMfa</code>) and they set it up again. Without a <code>secret</code> (development only) a fixed
+development key is used.</p>
+</blockquote>
+<h3 id="rest">REST</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Route</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>POST /api/users/login</code></td>
+  <td>With two-factor on: <code>200 { user: null, mfaRequired: true, mfaToken, expiresAt }</code> and no cookie</td>
+</tr>
+<tr>
+  <td><code>POST /api/users/mfa/verify</code></td>
+  <td><code>{ token, code }</code> → signs in (sets the cookie). Expired or used tokens fail with <code>code: 'mfa_expired'</code></td>
+</tr>
+<tr>
+  <td><code>GET /api/users/mfa</code></td>
+  <td>Status of the signed-in user</td>
+</tr>
+<tr>
+  <td><code>POST /api/users/mfa/setup</code></td>
+  <td>Start enrolment → <code>{ secret, uri }</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/users/mfa/enable</code></td>
+  <td><code>{ code }</code> → <code>{ recoveryCodes }</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/users/mfa/disable</code></td>
+  <td><code>{ password, code }</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/users/mfa/recovery-codes</code></td>
+  <td><code>{ code }</code> → <code>{ recoveryCodes }</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Like API keys, everything except <code>verify</code> needs a browser session (cookie), never an API key.</p>
+<h2 id="sessions-and-the-cookie">Sessions and the cookie</h2>
+<p>A session is a random 256-bit token. The browser keeps it in a cookie; the database keeps only an
+HMAC of it, keyed with your <code>secret</code>, so a copy of the database cannot be used to sign in.
+Changing <code>secret</code> signs everyone out.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Name</td>
+  <td><code>__Host-gluon_session</code> over HTTPS; <code>gluon_session</code> over plain HTTP (local development)</td>
+</tr>
+<tr>
+  <td>Flags</td>
+  <td><code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Path=/</code>, <code>Secure</code> over HTTPS</td>
+</tr>
+<tr>
+  <td>Lifetime</td>
+  <td><code>tokenExpiration</code> since last use, extended automatically while in use, never beyond <code>maxAge</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>The token is never put in a response body or URL, so JavaScript in the page cannot read it.</p>
+<p><strong>All auth collections share this cookie</strong>, so a browser has one signed-in account at a time. On a site
+with staff (<code>users</code>) and visitors (<code>customers</code>), signing in as a customer ends the staff session in
+that browser, and the other way round. Use a second browser or a private window to have both.</p>
+<h2 id="password-reset">Password reset</h2>
+<pre><code class="language-js">await cms.forgotPassword({ collection: 'users', email, origin: 'https://example.com' });
+const { user, token } = await cms.resetPassword({ collection: 'users', token: tokenFromLink, password });
+</code></pre>
+<p><code>forgotPassword</code> returns the same way whether or not the account exists, and sends the email in
+the background so its timing reveals nothing. The link is
+<code>&lt;serverURL or origin&gt;&lt;routes.admin&gt;/reset/&lt;token&gt;</code>; it works once, for
+<code>forgotPassword.expiration</code> seconds. Resetting sets the new password, unlocks the account, ends
+every session and signs the user in. With two-factor authentication on, it returns a pending
+sign-in instead, and signing in still needs a code (see
+<a href="#two-factor-authentication">Two-factor authentication</a>).</p>
+<h3 id="sending-email">Sending email</h3>
+<p>Gluon only needs a function. Use whichever provider you like:</p>
+<pre><code class="language-js">// cms.config.js
+email: {
+  from: 'Example Co. &lt;no-reply@example.com&gt;',
+  send: async ({ to, from, subject, text, html }) =&gt; {
+    await fetch('https://api.your-provider.example/send', { method: 'POST', headers: { … }, body: JSON.stringify({ … }) });
+  }
+}
+</code></pre>
+<p>Without <code>email</code>:</p>
+<ul>
+<li><strong>in development</strong> (<code>NODE_ENV</code> is not <code>production</code>) the reset link is printed to the server
+console, so you can test resets without a provider. This is the only place Gluon ever prints a
+secret, and it never happens in production;</li>
+<li><strong>in production</strong> nothing is sent. Gluon warns loudly at startup when there is an auth
+collection but no <code>email</code>, and logs an error (without the link) each time a reset is requested.</li>
+</ul>
+<p>Check the configuration before you rely on it. This sends one message through <code>config.email.send</code>
+and says plainly whether the provider accepted it (exit code 0) or why it failed (exit code 1):</p>
+<pre><code class="language-bash">npx gluon email:test --to you@example.com
+npx gluon email:test --to you@example.com --subject &quot;Staging check&quot;
+</code></pre>
+<p>It reads <code>cms.config.js</code> and the environment the same way the server does (with <code>--env-file</code>), and
+does not open the database. Errors from the provider are shown with secrets removed.</p>
+<p>If sending fails when a real reset is requested, the error is written to the server log, redacted:
+a provider error that echoes the message body shows <code>/reset/[REDACTED]</code>, never the token.</p>
+<h2 id="logs-and-redaction">Logs and redaction</h2>
+<p>Everything Gluon writes to the server log (errors from the REST API, failed email, cleanup
+problems, warnings) goes through one redaction function first, and so does every
+<a href="audit-log.html">audit event</a>. It replaces with <code>[REDACTED]</code>:</p>
+<ul>
+<li>values under keys such as <code>password</code>, <code>token</code>, <code>secret</code>, <code>apiKey</code>, <code>authorization</code>, <code>cookie</code>,
+<code>session</code>, <code>totp</code>/<code>otp</code>/<code>mfa</code>, <code>*Hash</code>, <code>signature</code>, at any depth;</li>
+<li>in text: password reset links (<code>…/reset/&lt;token&gt;</code>), <code>?token=</code>, <code>?code=</code> and similar query
+parameters, <code>Bearer …</code> and <code>… API-Key …</code> values, Gluon API keys (<code>gk_…</code>), session cookies, JWTs,
+<code>password=…</code>-style pairs, password hashes, and long random-looking strings (tokens, HMACs);</li>
+<li>in <code>Error</code>s: the message, stack and <code>cause</code>; <code>Headers</code> and <code>Request</code> objects lose <code>Authorization</code>
+and <code>Cookie</code>.</li>
+</ul>
+<p>It errs on the side of removing too much. Use it for your own logs too:</p>
+<pre><code class="language-js">import { redact } from 'gluon-cms';
+
+// src/hooks.server.js: SvelteKit logs unexpected errors itself; redact them as well.
+export function handleError({ error }) {
+  console.error(redact(error));
+}
+</code></pre>
+<p><code>setLogOutput({ info, warn, error })</code> sends Gluon's (already redacted) log somewhere other than
+<code>console</code>.</p>
+<h2 id="the-first-user">The first user</h2>
+<p>On an empty database, the first account of the admin user collection can be created without
+signing in. It gets every option of its <code>roles</code> field. Once any account exists this is refused.</p>
+<p>Who may do it over the web (the admin's &quot;create the first account&quot; screen and
+<code>POST /api/&lt;users&gt;/first-register</code>) depends on the environment:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Mode</th>
+  <th>When</th>
+  <th>Who</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>open</code></td>
+  <td>development (no <code>NODE_ENV=production</code>), or <code>GLUON_ALLOW_OPEN_FIRST_USER=true</code></td>
+  <td>whoever comes first</td>
+</tr>
+<tr>
+  <td><code>token</code></td>
+  <td><code>GLUON_SETUP_TOKEN</code> is set</td>
+  <td>whoever supplies that token (compared in constant time)</td>
+</tr>
+<tr>
+  <td><code>locked</code></td>
+  <td>production, by default</td>
+  <td>nobody: use <code>gluon create-admin</code> on the server</td>
+</tr>
+</tbody>
+</table></div>
+<p>When it is locked, the admin panel explains how to create the account instead of showing the form.</p>
+<pre><code class="language-bash">npx gluon create-admin --email you@example.com --name &quot;Your Name&quot;   # asks for the password
+printf '%s' &quot;$ADMIN_PASSWORD&quot; | npx gluon create-admin --email you@example.com
+</code></pre>
+<p>The password is read without echo from the terminal, or from stdin when piped; <code>--password</code> is
+refused, because arguments end up in shell history and the process list. See
+<a href="deployment.html#the-first-administrator">deployment.md</a>.</p>
+<p>From the Local API:</p>
+<pre><code class="language-js">if (await cms.needsFirstUser()) await cms.registerFirstUser({ data: { name, email, password }, setupToken });
+// Trusted server code (a seed script) may skip the mode check:
+await cms.registerFirstUser({ data: { name, email, password }, overrideAccess: true });
+</code></pre>
+<h2 id="api-keys">API keys</h2>
+<p>For programs outside the site (a build server, a mobile app, an import script). A key acts as
+the user who created it, with that user's access.</p>
+<pre><code class="language-js">const { key } = await cms.createApiKey({ user, name: 'Build server' });   // shown once
+await cms.listApiKeys({ user });          // names, prefixes and last use, never the keys
+await cms.revokeApiKey({ user, id });
+</code></pre>
+<p>Send it as <code>Authorization: users API-Key gk_…</code>, where <code>users</code> is the auth collection's slug.
+Keys are stored as HMACs, like sessions. A key cannot be used to create or revoke keys, or (over the
+REST API) to change the password or email address of its own user. Changing a password does not end
+keys: after a break-in, revoke them too. Turn keys
+off for a collection with <code>auth: { apiKeys: false }</code>.</p>
+<h2 id="rate-limits">Rate limits</h2>
+<pre><code class="language-js">// cms.config.js (defaults shown)
+rateLimit: {
+  login: { max: 10, window: 60 },           // per IP address, window in seconds
+  forgotPassword: { max: 5, window: 900 },
+  resetPassword: { max: 10, window: 900 },
+  store: 'memory',                          // or 'database', or your own store (below)
+  perNetwork: 5,                            // a /24 or /64 network may make max × 5 attempts
+  perAccount: true,                         // an email address may be tried max times, from anywhere
+  unknownAddress: 'shared'                  // or 'block'
+}
+</code></pre>
+<p>Set an action to <code>false</code> to turn its limit off. Each attempt is counted in up to three buckets,
+and refused with 429 when any of them is over its limit:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Bucket</th>
+  <th>Limit</th>
+  <th>Stops</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>the client's IP address</td>
+  <td><code>max</code></td>
+  <td>one address hammering the login</td>
+</tr>
+<tr>
+  <td>its network: the /24 for IPv4, the /64 for IPv6</td>
+  <td><code>max × perNetwork</code></td>
+  <td>rotating through many addresses in one network (one person usually holds a whole IPv6 /64)</td>
+</tr>
+<tr>
+  <td>the email address being tried (login and forgot password)</td>
+  <td><code>max</code></td>
+  <td>spreading attempts on one account over many addresses</td>
+</tr>
+</tbody>
+</table></div>
+<p>Turn the network bucket off with <code>perNetwork: false</code>, the account bucket with <code>perAccount: false</code>.
+Email addresses are hashed (with the secret) before they become keys, so stores never hold them.
+The per-account <a href="#signing-in">lockout</a> (<code>maxLoginAttempts</code>) still applies on top.</p>
+<p><strong>When the client's address is unknown</strong> (the adapter gave none, or the proxy chain is garbled),
+Gluon does not let the request through unlimited. With <code>unknownAddress: 'shared'</code> all such
+requests share one bucket per action (so one misbehaving client can slow down the others, which
+tells you to fix the setup); with <code>'block'</code> they are refused. Either way Gluon logs a warning once.
+See <a href="deployment.html#behind-a-reverse-proxy">Behind a reverse proxy</a> to get the address right.</p>
+<h3 id="stores">Stores</h3>
+<ul>
+<li><p><code>'memory'</code> (default): counts in the server process, with a sliding window. Fine in development
+and with one server. When it is full (10 000 keys) it drops expired keys first, then keys with
+a single hit, oldest first, so spraying made-up addresses cannot flush the counter of an
+address being limited. In production on Postgres Gluon warns that the counts are per process;
+set <code>store: 'memory'</code> explicitly to silence it.</p>
+</li>
+<li><p><code>'database'</code>: counts in a <code>_gluon_rate_limits</code> table in Gluon's database, so every server that
+uses the database shares them (Postgres with several servers; also works on SQLite). Each key
+is a fixed window updated with one atomic <code>INSERT … ON CONFLICT DO UPDATE</code> statement; expired
+rows are deleted about once a minute. The table is part of the schema only with this setting:
+after turning it on, run <code>gluon migrate:create</code> and <code>gluon migrate</code> (push creates it in
+development).</p>
+</li>
+<li><p>Your own store: any object with</p>
+<pre><code class="language-ts">hit(key: string, windowSeconds: number): Promise&lt;number&gt;  // hits in the window, this one included
+cleanup?(): Promise&lt;void&gt;                                 // optional: drop expired keys
+</code></pre>
+<p><code>hit</code> must count atomically: two servers hitting the same key at once must both be counted.
+Keys look like <code>login:ip:198.51.100.4</code>, <code>login:net:198.51.100.0/24</code> or <code>login:account:&lt;hash&gt;</code>.
+With Redis 7+ (node-redis v4), a fixed window:</p>
+<pre><code class="language-js">rateLimit: {
+  store: {
+    async hit(key, windowSeconds) {
+      const k = `gluon:rl:${key}`;
+      const [count] = await redis.multi().incr(k).expire(k, windowSeconds, 'NX').exec();
+      return Number(count);
+    }
+  }
+}
+</code></pre>
+</li>
+</ul>
+<p><strong>Behind a proxy or load balancer,</strong> the client's address must come from the proxy, and only from
+the proxy. Set <a href="deployment.html#behind-a-reverse-proxy"><code>trustedProxies</code></a>, or adapter-node's
+<code>ADDRESS_HEADER</code> and <code>XFF_DEPTH</code>, or every visitor will look like the proxy and share one limit.</p>
+<h2 id="using-the-signed-in-user-in-your-pages">Using the signed-in user in your pages</h2>
+<p>With <code>cms.handle</code> in <code>src/hooks.server.js</code> (see <a href="getting-started.html">getting-started.md</a>), every
+request has:</p>
+<ul>
+<li><code>event.locals.user</code>: the signed-in user (with <code>collection</code>), or <code>null</code>;</li>
+<li><code>event.locals.cms</code>: the Local API acting as that user.</li>
+</ul>
+<pre><code class="language-js">// src/routes/account/+page.server.js
+import { redirect } from '@sveltejs/kit';
+
+export async function load({ locals }) {
+  if (!locals.user) redirect(303, '/admin/login');
+  const { docs } = await locals.cms.find({ collection: 'insights', where: { author: { equals: locals.user.id } } });
+  return { insights: docs };
+}
+</code></pre>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../auth.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html" aria-current="page">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

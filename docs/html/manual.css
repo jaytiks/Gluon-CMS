@@ -1,0 +1,78 @@
+:root {
+  color-scheme: light;
+  --ink: #12332f;
+  --muted: #4d6562;
+  --accent: #0a6b74;
+  --dark: #07525a;
+  --paper: #fff;
+  --ground: #f6f9f9;
+  --tint: #e1eeee;
+  --line: #cbd9d8;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 1rem/1.65 system-ui, 'Noto Sans Arabic', 'Geeza Pro', sans-serif;
+}
+a { color: var(--accent); text-underline-offset: .19em; }
+a:hover { color: var(--dark); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.skip { position: absolute; top: .5rem; left: .75rem; padding: .5rem .75rem; background: var(--paper); z-index: 1; }
+.skip:not(:focus) { clip-path: inset(50%); }
+.frame { width: min(100% - 2rem, 80rem); margin-inline: auto; }
+.masthead { background: var(--ink); color: var(--paper); }
+.masthead .frame { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; justify-content: space-between; padding-block: 1rem; }
+.masthead a { color: var(--paper); font-weight: 650; }
+.masthead a:focus-visible { outline-color: var(--paper); }
+.masthead span { color: var(--tint); font-weight: 400; margin-inline-start: .7rem; }
+.jump { font-size: .9rem; }
+.layout { display: grid; grid-template-columns: minmax(11rem, 16rem) minmax(0, 1fr); gap: clamp(1rem, 4vw, 4rem); padding-block: 2rem 4rem; }
+#docs-nav { grid-column: 1; grid-row: 1; align-self: start; border-inline-end: 1px solid var(--line); padding-inline-end: 1rem; }
+nav p { margin: 0 0 .25rem; color: var(--muted); font-size: .875rem; font-weight: 700; }
+nav ul { list-style: none; margin: 0 0 1rem; padding: 0; }
+#docs-nav a { display: block; padding: .2rem .45rem; text-decoration: none; }
+#docs-nav a:hover { text-decoration: underline; }
+#docs-nav [aria-current] { background: var(--tint); color: var(--dark); font-weight: 700; }
+main { grid-column: 2; grid-row: 1; min-width: 0; }
+article { max-width: 74ch; overflow-wrap: anywhere; }
+h1, h2, h3, h4 { line-height: 1.2; text-wrap: balance; scroll-margin-block-start: 1rem; }
+h1 { font-size: clamp(2rem, 4vw, 3.5rem); letter-spacing: -.035em; margin: 0 0 1rem; }
+h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); margin: 2.4rem 0 .7rem; }
+h3 { font-size: 1.22rem; margin: 1.8rem 0 .65rem; }
+article p { margin-block: 0 1rem; }
+article li + li { margin-block-start: .35rem; }
+article ul, article ol { padding-inline-start: 1.65rem; }
+#section-nav { border-block: 1px solid var(--line); margin-block-end: 1.5rem; padding-block: .4rem; }
+#section-nav ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .9rem; }
+code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88em; }
+:not(pre) > code { background: var(--tint); padding: .08em .25em; }
+pre { overflow: auto; background: var(--ink); color: var(--paper); padding: 1rem; line-height: 1.55; }
+blockquote, figure { margin: 1rem 0; padding: .85rem 1rem; background: var(--tint); }
+blockquote > :last-child, figure > :last-child { margin-block-end: 0; }
+figcaption, summary { font-weight: 650; }
+summary { cursor: pointer; }
+.table-scroll { overflow: auto; margin: 1.25rem 0; }
+table { border-collapse: collapse; width: 100%; background: var(--paper); font-size: .92rem; text-align: start; }
+th, td { border: 1px solid var(--line); padding: .55rem .7rem; text-align: start; vertical-align: top; }
+th { background: var(--tint); }
+hr { border: 0; border-block-start: 1px solid var(--line); }
+img { max-width: 100%; height: auto; }
+footer { border-block-start: 1px solid var(--line); margin-block-start: 2rem; padding-block-start: 1rem; font-size: .9rem; }
+
+@media (max-width: 42rem) {
+  .layout { grid-template-columns: minmax(0, 1fr); padding-block-start: 1.25rem; }
+  main { grid-column: 1; }
+  #docs-nav { grid-row: 2; border-inline-end: 0; border-block-start: 1px solid var(--line); padding: 1.25rem 0 0; columns: 2 9rem; }
+  #docs-nav p { break-after: avoid; }
+}
+
+@media print {
+  .layout { display: block; width: 100%; }
+  .masthead, .skip, nav, footer { display: none; }
+  body, pre { background: white; color: black; }
+  article { max-width: none; }
+  pre { white-space: pre-wrap; border: 1px solid #999; }
+}

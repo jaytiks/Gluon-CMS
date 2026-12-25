@@ -1,0 +1,946 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deployment | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="deployment">Deployment</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#what-a-server-needs">What a server needs</a></li><li><a href="#environment-variables">Environment variables</a></li><li><a href="#production-checks">Production checks</a></li><li><a href="#development-and-production-stay-apart">Development and production stay apart</a></li><li><a href="#migrations">Migrations</a></li><li><a href="#steps-for-each-deploy">Steps for each deploy</a></li><li><a href="#static-sites-rebuild-when-content-changes">Static sites: rebuild when content changes</a></li><li><a href="#scheduled-publishing">Scheduled publishing</a></li><li><a href="#search">Search</a></li><li><a href="#behind-a-reverse-proxy">Behind a reverse proxy</a></li><li><a href="#several-servers-and-serverless-hosts">Several servers and serverless hosts</a></li><li><a href="#content-security-policy-with-publicurl">Content Security Policy with publicURL</a></li><li><a href="#sqlite-or-postgres">SQLite or Postgres?</a></li><li><a href="#backups">Backups</a></li><li><a href="#email">Email</a></li><li><a href="#logs-and-the-audit-log">Logs and the audit log</a></li><li><a href="#running-on-bun">Running on Bun</a></li><li><a href="#the-first-administrator">The first administrator</a></li><li><a href="#checklist">Checklist</a></li></ul></details></nav>
+<p>Gluon is part of your SvelteKit app, so you deploy one thing: the app. This page covers a
+long-running Node server with <code>@sveltejs/adapter-node</code>, the setup Gluon v1 is built for.
+<code>apps/example</code> in this repository is configured as described here. Use the
+<a href="cli.html"><code>gluon</code> command</a> from the app directory. Check its startup migration setting before
+running maintenance commands, including backups.</p>
+<h2 id="what-a-server-needs">What a server needs</h2>
+<ol>
+<li><strong>The app:</strong> the <code>build/</code> folder, <code>package.json</code>, installed production dependencies
+and the <code>migrations/</code> folder. Include <code>cms.config.js</code> and its imports for CLI commands.
+<code>apps/example</code> uses the packages of its checkout instead of npm's: keep those available too.</li>
+<li><strong>A database:</strong> a SQLite file on a persistent disk, or a Postgres server.</li>
+<li><strong>A persistent folder for uploads</strong>, if you use the local disk storage, or a
+<a href="media.html#s3-compatible-storage">bucket</a>.</li>
+<li><strong>Environment variables</strong> (below).</li>
+</ol>
+<p>Hosts whose disk is emptied at each deploy or restart, and serverless hosts, lose SQLite files and
+local uploads. They need Postgres and <a href="media.html#s3-compatible-storage">S3-compatible storage</a>:
+see <a href="#several-servers-and-serverless-hosts">Several servers and serverless hosts</a>.</p>
+<h2 id="environment-variables">Environment variables</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Variable</th>
+  <th>Needed</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>NODE_ENV=production</code></td>
+  <td>yes</td>
+  <td>Turns development conveniences off and the <a href="#production-checks">production checks</a> on.</td>
+</tr>
+<tr>
+  <td><code>GLUON_SECRET</code></td>
+  <td>yes</td>
+  <td>Signs sessions and tokens; a fresh random value of at least 32 characters. Changing it signs everyone out.</td>
+</tr>
+<tr>
+  <td><code>DATABASE_URL</code></td>
+  <td>by your config</td>
+  <td><code>file:/srv/site/data/site.db</code> or <code>postgres://…</code></td>
+</tr>
+<tr>
+  <td><code>ORIGIN</code></td>
+  <td>yes</td>
+  <td>The site's public address, <code>https://example.com</code>. Without it SvelteKit refuses the admin's forms (403), and Gluon refuses to start unless <code>serverURL</code> is set in the config. Must be <code>https://</code>.</td>
+</tr>
+<tr>
+  <td><code>GLUON_SETUP_TOKEN</code></td>
+  <td>no</td>
+  <td>A one-time token that lets <code>/admin</code> create the <a href="#the-first-administrator">first administrator</a>. Random, and different from <code>GLUON_SECRET</code>. Remove it once the account exists.</td>
+</tr>
+<tr>
+  <td><code>GLUON_ALLOW_OPEN_FIRST_USER</code></td>
+  <td>no</td>
+  <td><code>true</code> lets anyone create the first administrator from <code>/admin</code>, as in development. Only for a server nobody else can reach yet.</td>
+</tr>
+<tr>
+  <td><code>GLUON_ALLOW_INSECURE_HTTP</code></td>
+  <td>no</td>
+  <td><code>true</code> accepts an <code>http://</code> <code>ORIGIN</code>/<code>serverURL</code> (and CORS origins) in production, with a warning at each start. Only for testing a production build on your own machine; never on a real server.</td>
+</tr>
+<tr>
+  <td><code>BODY_SIZE_LIMIT</code></td>
+  <td>with uploads</td>
+  <td>adapter-node refuses requests over 512 KB by default. Set it a little above your largest file: <code>25M</code>.</td>
+</tr>
+<tr>
+  <td><code>ADDRESS_HEADER</code>, <code>XFF_DEPTH</code></td>
+  <td>behind a proxy, unless you set <code>trustedProxies</code></td>
+  <td>Where adapter-node reads the visitor's address. Without them (or Gluon's <a href="#behind-a-reverse-proxy"><code>trustedProxies</code></a>) every visitor seems to come from the proxy, and they share one login <a href="auth.html#rate-limits">rate limit</a>.</td>
+</tr>
+<tr>
+  <td><code>PORT</code>, <code>HOST</code></td>
+  <td>no</td>
+  <td>Where the server listens (default <code>0.0.0.0:3000</code>).</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>GLUON_SECRET</code> and <code>DATABASE_URL</code> are names used by the examples: your <code>cms.config.js</code> reads them
+from <code>env</code>. <strong>Never give a secret a name starting with <code>PUBLIC_</code></strong>: SvelteKit sends those to the
+browser. Make a secret with:</p>
+<pre><code class="language-bash">node -e &quot;console.log(require('node:crypto').randomBytes(32).toString('base64url'))&quot;
+</code></pre>
+<p>The built server does not read <code>.env</code> by itself: <code>node --env-file=.env build</code>, or
+<code>gluon start --env-file .env</code>.</p>
+<h2 id="production-checks">Production checks</h2>
+<p>With <code>NODE_ENV=production</code>, Gluon refuses to start (one error lists every problem and how to fix
+it) when:</p>
+<ul>
+<li><strong><code>secret</code> is weak</strong>: shorter than 32 characters, a value published in Gluon's examples, docs or
+<code>.env.example</code>, a placeholder (<code>change-me</code>, <code>replace…</code>, <code>example</code>, <code>secret</code>…), the same character
+or a short pattern repeated, a run like <code>abcdef</code>/<code>123456</code>, or too little variety. Generate it with
+the command above.</li>
+<li><strong>two secrets share a value</strong>: <code>secret</code> and <code>GLUON_SETUP_TOKEN</code> must be generated separately.</li>
+<li><strong>the public address is missing or not HTTPS</strong>: set <code>ORIGIN</code> (or <code>serverURL</code> in the config) to the
+<code>https://</code> address visitors use. Behind a proxy that terminates TLS the public address is still
+<code>https://</code>, so this needs no exception. Only a local test of a production build may use
+<code>GLUON_ALLOW_INSECURE_HTTP=true</code>.</li>
+<li><strong>a development convenience is on</strong>: schema <code>push</code>, or a <code>cors</code> origin that is <code>http://</code> or
+<code>localhost</code>.</li>
+</ul>
+<p>These checks are skipped while SvelteKit builds (<code>building</code>), so <code>npm run build</code> needs no secrets.
+The <code>gluon</code> CLI runs them too, except that it does not need a public address.</p>
+<h2 id="development-and-production-stay-apart">Development and production stay apart</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th>Development (<code>NODE_ENV</code> unset)</th>
+  <th>Production (<code>NODE_ENV=production</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Schema</td>
+  <td><code>push</code> keeps the database in step with the config</td>
+  <td>migrations only; <code>push</code> refused</td>
+</tr>
+<tr>
+  <td>Secret</td>
+  <td>any value; the examples fall back to a development secret</td>
+  <td>a fresh random value, checked at start</td>
+</tr>
+<tr>
+  <td>Address</td>
+  <td><code>http://localhost</code></td>
+  <td><code>https://</code> only</td>
+</tr>
+<tr>
+  <td>First administrator</td>
+  <td>created by whoever opens <code>/admin</code> first</td>
+  <td><code>gluon create-admin</code>, or <code>/admin</code> with <code>GLUON_SETUP_TOKEN</code></td>
+</tr>
+<tr>
+  <td>Seed data</td>
+  <td><code>pnpm seed</code> creates a development account with a known password</td>
+  <td>the seed refuses unless <code>SEED_ADMIN_EMAIL</code> and <code>SEED_ADMIN_PASSWORD</code> are set</td>
+</tr>
+<tr>
+  <td>Email</td>
+  <td>reset links printed to the console</td>
+  <td>sent with <code>config.email</code>, never printed</td>
+</tr>
+<tr>
+  <td><code>migrate:fresh</code></td>
+  <td>allowed</td>
+  <td>refused</td>
+</tr>
+</tbody>
+</table></div>
+<p>Keep the two sets of values in different places: a <code>.env</code> for development (never committed) and the
+server's own environment file for production (<code>/etc/site.env</code> below), with values generated on and
+for that server. <code>apps/example/.env.example</code> lists the example's main settings with placeholders that the
+production checks refuse, so a copied file cannot go live unchanged.</p>
+<h2 id="migrations">Migrations</h2>
+<p>In production the database changes only through migrations (see
+<a href="getting-started.html#5-the-database-push-in-development-migrations-in-production">getting started</a>).
+Create and commit them during development:</p>
+<pre><code class="language-bash">pnpm exec gluon migrate:create add_products
+</code></pre>
+<p>Then apply them in one of two ways:</p>
+<ul>
+<li><strong>As a deploy step</strong>, before the new version starts: <code>pnpm exec gluon migrate</code>. Use this when several
+servers share a database, so that only one process changes it.</li>
+<li><strong>When the server starts</strong>: <code>migrate: 'onStartup'</code> on the adapter. Simple, and fine for one server.</li>
+</ul>
+<p>Gluon refuses to start while migrations are pending, so a forgotten step shows up at once instead
+of as broken pages. Back the database up first: a migration that removes a field deletes its data.</p>
+<p>Turning on <a href="#scheduled-publishing">scheduled publishing</a> adds a table, so it needs a migration too.</p>
+<p>Turning on <a href="config.html#trash"><code>trash</code></a> for a collection adds a column, so it needs a migration.
+Before turning it off, empty the trash: dropping the column would make the documents in it visible
+again. With <code>retentionDays</code>, the running server empties what is past it, at start and every hour.
+Where no server keeps running, call <code>await cms.purgeTrash()</code> from a scheduled job (cron or your
+host's scheduler). After restoring an old backup, documents past the limit are deleted soon after the
+start: to look at them first, remove <code>retentionDays</code> before you start the site.</p>
+<p>Turning on <a href="search.html"><code>search</code></a> for the first collection adds a table, so it needs a migration too.
+See <a href="#search">Search</a>.</p>
+<p>Migrations are SQL for one kind of database. If a project runs on both, keep a folder for each
+(<code>migrationDir</code>), as <code>apps/example</code> does.</p>
+<h2 id="steps-for-each-deploy">Steps for each deploy</h2>
+<p>Install and build in the app's folder, with development dependencies available:</p>
+<pre><code class="language-bash">pnpm install --frozen-lockfile     # npm: npm ci
+pnpm build                         # npm: npm run build
+</code></pre>
+<p>For <code>apps/example</code>, install from the root of the repository, then build in <code>apps/example</code>.</p>
+<p>After backing up the previous release, run from the new release with production settings
+already exported, including <code>NODE_ENV=production</code>:</p>
+<pre><code class="language-bash">pnpm exec gluon migrate
+node build
+</code></pre>
+<p>With <a href="#updating-pages-inside-the-app"><code>rebuild.inApp</code></a>, start the site with
+<code>pnpm exec gluon start</code> instead of <code>node build</code>.</p>
+<p>The build needs neither the database nor the secret, unless you prerender pages that read content.
+That relies on passing <code>building</code> to <code>createCMS</code>, as in
+<a href="getting-started.html">getting started</a>.</p>
+<p>Keep the process running with your usual tool. For systemd:</p>
+<pre><code class="language-ini">[Service]
+WorkingDirectory=/srv/site
+EnvironmentFile=/etc/site.env
+ExecStart=/usr/bin/node build
+Restart=on-failure
+User=site
+</code></pre>
+<p>With <code>rebuild.inApp</code>, use <code>ExecStart=/srv/site/node_modules/.bin/gluon start</code>.</p>
+<p>Relative paths (<code>migrations/</code>, <code>file:./data/site.db</code>, the uploads folder) start from the working
+directory.</p>
+<h2 id="static-sites-rebuild-when-content-changes">Static sites: rebuild when content changes</h2>
+<p>A prerendered page shows the content it was built with, so publishing in the admin panel changes
+nothing until the page is rendered again. Set <code>rebuild</code> and Gluon does that whenever an editor
+changes what visitors can see. There are two ways:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Your site</th>
+  <th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>One server process, with <code>@sveltejs/adapter-node</code> 6</td>
+  <td><a href="#updating-pages-inside-the-app"><code>inApp</code></a>: the running app renders its static pages again. No build, no restart, no outside service.</td>
+</tr>
+<tr>
+  <td>Anything else: a static or serverless host, several servers, another adapter</td>
+  <td><a href="#rebuilding-with-a-deploy-hook">a deploy hook</a> (<code>url</code> or <code>trigger</code>): the site is built again.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Give only one of <code>inApp</code>, <code>url</code> and <code>trigger</code>. Code and design changes still need a build and a
+deployment.</p>
+<h3 id="updating-pages-inside-the-app">Updating pages inside the app</h3>
+<pre><code class="language-js">// cms.config.js
+export default ({ env }) =&gt; ({
+  // …
+  rebuild: { inApp: true }
+});
+</code></pre>
+<pre><code class="language-js">// src/routes/(site)/+layout.server.js
+export const prerender = 'auto';
+</code></pre>
+<pre><code class="language-bash">pnpm exec vite build
+pnpm exec gluon start   # instead of `node build`
+</code></pre>
+<p><code>gluon start</code> runs the same server as <code>node build</code> and reads the same variables (<code>PORT</code>, <code>HOST</code>,
+<code>ORIGIN</code>, …). It needs <code>ORIGIN</code>, even when <code>serverURL</code> is set; a <code>paths.origin</code> set for the build
+counts too. Without either, the site is served without updates, the log says so, and <strong>Update site</strong>
+is disabled. See <a href="cli.html#running-the-site">cli.md</a> for its flags.</p>
+<p>A published change is normally on the static pages within a few seconds. Every change renders
+every page again, as a visitor with no cookies. As during a build, <code>event.platform</code> has no <code>req</code>
+while a page is updated.</p>
+<p><strong>Prerendered endpoints.</strong> Give each a <code>Content-Type</code>; it is stored with the copy. A <code>load</code> may
+<code>event.fetch</code> a prerendered endpoint, such as <code>/nav.json</code>: SvelteKit does that over HTTP, so Gluon
+updates the endpoints first and serves their new copies before it renders any page. That request
+goes to <code>ORIGIN</code>, so a cache in front of the site may answer it with an old copy. Two cases can also
+stay one update behind: an endpoint that fetches another prerendered endpoint (at a start it may
+wait up to the 10 seconds below, too), and an endpoint that answers <code>text/html</code> or whose address
+ends in <code>.html</code>, which Gluon takes for a page. Read through <code>cms</code> there instead.</p>
+<p><strong>Three things your app needs:</strong></p>
+<ul>
+<li><strong><code>prerender = 'auto'</code></strong> on public pages and prerendered endpoints such as <code>/sitemap.xml</code>.</li>
+<li><strong><code>cms.handle</code> in your hooks</strong>, <a href="getting-started.html#3b-add-the-hook-and-the-rest-api-route">as usual</a>.
+Without it Gluon cannot tell a deleted page from a <code>prerender = true</code> page, so a deleted page's
+built file stays, and new pages do not become static.</li>
+<li><strong>The CMS created while the server loads</strong>, in a module your hooks import, as in
+<a href="getting-started.html#3-create-the-cms-in-a-server-only-module">getting started</a>. An app that
+creates it later, for example on the first request, gets no updates: Gluon warns when the CMS is
+created, and <strong>Update site</strong> is disabled.</li>
+</ul>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th><code>prerender = 'auto'</code></th>
+  <th><code>prerender = true</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Built into a static page</td>
+  <td>yes</td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td>The server can render it again</td>
+  <td>yes</td>
+  <td>no: SvelteKit leaves the route out</td>
+</tr>
+<tr>
+  <td>Updated by <code>gluon start</code></td>
+  <td>yes</td>
+  <td>no: the built file stays, and Gluon warns, naming the page</td>
+</tr>
+<tr>
+  <td>An address the build did not make</td>
+  <td>rendered on request</td>
+  <td>not found</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>New entries.</strong> Gluon follows the links on the pages it renders. A linked page that the build did
+not make becomes static too, if its route already has at least one built page. So a new article
+becomes a static page, and <code>/search</code>, which the build never prerendered, does not. Queries and
+fragments are dropped. A page that nothing links to is rendered on each visit. So is a page the
+build did not make whose response has <code>Cache-Control: private</code> or <code>no-store</code>. At most 10,000 such
+pages are followed; beyond that Gluon warns.</p>
+<p><strong>Deleted and unpublished pages.</strong> A page that now refuses visitors (any 4xx answer: 404, 403 and
+so on) is no longer served from its old copy or its built file. It is rendered on each visit, so
+visitors see your own error page. Publish the entry again and it comes back. A page that now
+redirects is stored as a redirect.</p>
+<p>Until the next build, a built page that became members-only after the last one is rendered as for
+an anonymous visitor, for signed-in visitors too, and it sees the proxy's address, not the
+visitor's.</p>
+<p><strong>Failures.</strong> A page fails when it answers 5xx, throws, or takes more than 30 seconds. It keeps the
+copy it had, or its built file if it had none, and the other pages update. The error Gluon logs
+names the first five failed pages and gives the total. Gluon calls <code>onError</code> and tries again after
+10 seconds, 30 seconds, 1 minute, and then every 5 minutes until it works. A new change or the
+<strong>Update site</strong> button tries sooner. If the database is down, every page keeps what it had.</p>
+<p><strong>Restarts.</strong> The copies are kept in memory only; nothing is written to disk. The app updates every
+page each time it starts, which covers changes made while it was down. Requests for built pages
+wait for this first update, for at most 10 seconds, then get the built files until it is done.</p>
+<p><strong>Where it is off.</strong> In <code>vite dev</code> (pages are rendered on each visit anyway), during <code>vite build</code>
+and in <code>gluon</code> commands. In production, a site started with <code>node build</code> works but does not update:
+Gluon warns at startup, and the dashboard says why. A script that writes content in production,
+such as a seed, logs the same warning once:</p>
+<pre><code>Gluon: config.rebuild.inApp is on, but the site was not started with &quot;gluon start&quot;, so content changes made here do not update the static pages.
+</code></pre>
+<p>This is expected. The site picks the changes up at its next start, or when someone presses
+<strong>Update site</strong>.</p>
+<p><strong>Content Security Policy.</strong> If you use SvelteKit's <code>csp</code> option, set <code>mode: 'hash'</code>. A stored page
+cannot carry a nonce, so a page whose policy has one is not stored: the update fails and the log
+says to use <code>'hash'</code>.</p>
+<p><strong>What is stored.</strong> A stored page keeps its body and its <code>Content-Type</code>, <code>Content-Security-Policy</code>,
+<code>Content-Security-Policy-Report-Only</code>, <code>Link</code>, <code>X-Robots-Tag</code> and <code>X-Frame-Options</code> headers.
+<code>Set-Cookie</code> and other headers are not kept. As with built files, your hooks do
+not run when a stored page is sent. They do run when Gluon renders it, with no cookies and the
+client address <code>127.0.0.1</code>; let <code>cms.handle</code> see these requests.</p>
+<p><strong>Limits:</strong></p>
+<ul>
+<li><strong>Several servers:</strong> only the one that handled the change updates. The others stay out of date
+until they restart or handle a change. Use one process, or <code>url</code> with a real build.</li>
+<li><strong>Memory:</strong> every updated page is held in memory, with its compressed forms.</li>
+<li><strong>Every change renders every page.</strong> Fine for hundreds of pages; for thousands, use a longer
+<code>delay</code> or a real build.</li>
+<li><strong>Content that visitors write:</strong> <code>rebuild.collections</code> includes every non-auth collection by
+default. When visitors can write to one (contact messages, say), set <code>rebuild: false</code> on it, or
+list only the collections the pages show. Otherwise their posts keep updating the site.</li>
+<li><strong>CDNs:</strong> a cache in front of the site keeps its copy until it expires or is purged. Gluon does
+not purge it.</li>
+<li><strong>Mixed <code>prerender</code> settings:</strong> if a <code>prerender = true</code> page's address also matches a dynamic
+<code>'auto'</code> route (<code>/about</code> and <code>/[slug]</code>), Gluon takes it for a deleted page. Use <code>'auto'</code> for all
+public pages. Gluon logs every page it marks as gone.</li>
+<li><strong>Socket activation:</strong> with systemd and <code>IDLE_TIMEOUT</code>, requests answered from updated copies do
+not count as activity, so the server may stop while visitors are reading them.</li>
+<li><strong>Tested with</strong> <code>@sveltejs/adapter-node</code> 6.0.7 on Node. If <code>gluon start</code> does not recognize the
+build, the site runs without updates and an error says so. <code>gluon start</code> has not been tested on
+Bun.</li>
+</ul>
+<h3 id="rebuilding-with-a-deploy-hook">Rebuilding with a deploy hook</h3>
+<pre><code class="language-js">// cms.config.js
+export default ({ env }) =&gt; ({
+  // …
+  rebuild: { url: env.DEPLOY_HOOK_URL }
+});
+</code></pre>
+<p><code>url</code> is your host's deploy (build) hook: Vercel, Netlify and Cloudflare Pages all give you one in
+the project settings, and Gluon sends it an empty <code>POST</code>. Treat it as a secret: keep it in the
+environment, never in the repository. Gluon keeps it out of its logs. Without a <code>url</code> (the variable
+unset in development) rebuilds are off; in production Gluon warns at startup.</p>
+<p><strong>GitHub Actions</strong> builds through a <code>repository_dispatch</code> event:</p>
+<pre><code class="language-js">rebuild: {
+  url: env.GITHUB_TOKEN &amp;&amp; 'https://api.github.com/repos/acme/site/dispatches',
+  headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${env.GITHUB_TOKEN}` },
+  body: { event_type: 'cms-content-changed' }
+}
+</code></pre>
+<p>with <code>on: repository_dispatch: { types: [cms-content-changed] }</code> in the workflow. Use a
+fine-grained token limited to that repository with <em>Contents: write</em>.</p>
+<p><strong>Building on the same server</strong> works with <code>trigger</code>:</p>
+<pre><code class="language-js">import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+rebuild: { trigger: () =&gt; promisify(execFile)('pnpm', ['run', 'build:static'], { cwd: '/srv/site' }) }
+</code></pre>
+<h3 id="when-the-site-rebuilds">When the site rebuilds</h3>
+<p>This is the same for both ways. A &quot;rebuild&quot; with <code>inApp</code> is an update of the static pages.</p>
+<p><strong>What triggers a rebuild</strong>, once the change is saved to the database:</p>
+<ul>
+<li>publishing or unpublishing, deleting, and moving to or restoring from the
+<a href="config.html#trash">trash</a>;</li>
+<li>saving a collection or global <strong>without drafts</strong> (every save is live at once);</li>
+<li>restoring a version, on something without drafts.</li>
+</ul>
+<p>Saving or autosaving a draft does not, because the site does not change. Auth collections (your
+users) are left out unless you list them.</p>
+<p><strong>Changes close together make one build.</strong> The build is requested <code>delay</code> after the last change (10
+seconds), and no later than <code>maxDelay</code> after the first (5 minutes), so an editor publishing ten
+pages, or a script importing a thousand, starts one build. With <code>inApp</code> these are 1 second and 10
+seconds, because an update is cheap. Changes made while a request is in flight wait for the next
+one. With a deploy hook (<code>url</code> or <code>trigger</code>), <code>cms.close()</code> sends what is waiting at once. With
+<code>inApp</code> it only waits for an update already running; the next start updates every page.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>inApp</code></td>
+  <td><code>false</code></td>
+  <td>Update the static pages inside the app. Needs <code>gluon start</code>.</td>
+</tr>
+<tr>
+  <td><code>url</code></td>
+  <td>—</td>
+  <td>Deploy hook to call. Off when empty.</td>
+</tr>
+<tr>
+  <td><code>method</code></td>
+  <td><code>'POST'</code></td>
+  <td>HTTP method for <code>url</code>. Not with <code>inApp</code>.</td>
+</tr>
+<tr>
+  <td><code>headers</code></td>
+  <td><code>{}</code></td>
+  <td>Extra headers, e.g. <code>{ authorization: 'Bearer …' }</code>. Not with <code>inApp</code>.</td>
+</tr>
+<tr>
+  <td><code>body</code></td>
+  <td>none</td>
+  <td>Object (sent as JSON), string, or <code>({ reason, count, changes }) =&gt; body</code>. Not with <code>inApp</code>.</td>
+</tr>
+<tr>
+  <td><code>trigger</code></td>
+  <td>—</td>
+  <td>Instead of <code>url</code>: <code>async ({ reason, count, changes }) =&gt; {}</code>. Throw to report a failure.</td>
+</tr>
+<tr>
+  <td><code>delay</code></td>
+  <td><code>10000</code>; <code>1000</code> with <code>inApp</code></td>
+  <td>Milliseconds to wait after the last change.</td>
+</tr>
+<tr>
+  <td><code>maxDelay</code></td>
+  <td><code>300000</code>; <code>10000</code> with <code>inApp</code></td>
+  <td>Longest wait after the first change while changes keep coming.</td>
+</tr>
+<tr>
+  <td><code>timeout</code></td>
+  <td><code>15000</code></td>
+  <td>Milliseconds before a call to <code>url</code> is abandoned. Not with <code>inApp</code>.</td>
+</tr>
+<tr>
+  <td><code>collections</code></td>
+  <td>every collection except auth ones and those with <code>rebuild: false</code></td>
+  <td>Slugs whose changes trigger a rebuild.</td>
+</tr>
+<tr>
+  <td><code>globals</code></td>
+  <td>every global</td>
+  <td>Slugs whose changes trigger a rebuild.</td>
+</tr>
+<tr>
+  <td><code>onError</code></td>
+  <td>—</td>
+  <td><code>(error, { reason, count, changes }) =&gt; {}</code> when a rebuild fails (it is also logged).</td>
+</tr>
+<tr>
+  <td><code>access</code></td>
+  <td>can update a tracked collection or global</td>
+  <td><code>({ req, user }) =&gt; boolean</code>: who may use the dashboard button.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>changes</code> lists up to 100 changes as <code>{ collection | global, id, operation, locale }</code>; <code>count</code> is
+always the total. <code>reason</code> is <code>'content'</code>, or <code>'manual'</code> for <code>cms.rebuild.now()</code>. With <code>inApp</code> it
+can also be <code>'start'</code> or <code>'retry'</code>.</p>
+<h3 id="the-dashboard-button">The dashboard button</h3>
+<p>With <code>rebuild</code> configured, the admin dashboard has a <em>Website</em> section with a button: <strong>Rebuild
+site</strong> with a deploy hook, <strong>Update site</strong> with <code>inApp</code>. It is for publishing at once or retrying
+after a failure. <strong>Rebuild site</strong> only requests a build; <strong>Update site</strong> reports when the pages
+have been updated. <strong>Update site</strong> is disabled on a server not started with <code>gluon start</code>, without
+<code>ORIGIN</code>, or with a build Gluon does not support; the section and the server log say what to do.</p>
+<p>The section shows the changes waiting for the next automatic build and when the last request was
+made and whether it succeeded (as seen by this server process; that resets on restart and is per
+instance). It appears for users that <code>rebuild.access</code> allows; by default, anyone who may update at
+least one collection or global in <code>collections</code> / <code>globals</code>. To keep it for administrators:</p>
+<pre><code class="language-js">rebuild: { url: env.DEPLOY_HOOK_URL, access: ({ user }) =&gt; user?.roles?.includes('admin') }
+</code></pre>
+<p>Each press is recorded in the audit log as <code>site.rebuild</code> (with <code>outcome: 'failure'</code> when the
+hook refused it or the update failed). Presses while one is in flight share it.</p>
+<p><code>cms.rebuild.now({ user })</code> does the same from code (a script, your own endpoint; with <code>inApp</code>, only
+code running in the server) and resolves to whether it succeeded; it does not check <code>access</code>, so
+check it yourself if a user triggers it. <code>cms.rebuild.pending</code> is the number of changes waiting, and
+<code>cms.rebuild.last</code> is the last request (<code>{ at, reason, count, ok }</code>).</p>
+<h3 id="things-to-know">Things to know</h3>
+<ul>
+<li><strong>The admin panel still needs a server.</strong> Only the public pages are static: keep the CMS routes
+(<code>/admin</code>, <code>/api</code>) dynamic on a server or serverless host, and prerender the rest.</li>
+<li><strong>The build reads the database.</strong> Prerendering runs your <code>+page.server.js</code> loads, so the build
+machine needs <code>DATABASE_URL</code> (or the SQLite file) and the uploads (or the bucket's variables),
+not only the server.</li>
+<li><strong>Serverless hosts</strong> may freeze a function as soon as it answers, before the <code>delay</code> passes. Use
+<code>delay: 0</code> there, or a long-running server.</li>
+<li>Changes made outside Gluon's API (raw SQL through <code>cms.db</code>, <code>gluon restore</code>) do not
+trigger a rebuild: call <code>cms.rebuild.now()</code> or rebuild by hand. With <code>inApp</code>, press <strong>Update
+site</strong> or restart the server.</li>
+</ul>
+<h2 id="scheduled-publishing">Scheduled publishing</h2>
+<p>With <a href="drafts.html#scheduled-publishing"><code>versions.drafts.schedule</code></a> a running app carries out what is
+due, every 30 seconds by default. There is nothing to set up beyond the migration. Several servers
+on one database may all do it: each entry is still carried out once.</p>
+<p><strong>A server that does not run all the time</strong> (serverless hosts, or a process that is stopped when
+idle) may not be there at the time. Turn the background run off and call the command from cron or
+your host's scheduler:</p>
+<pre><code class="language-js">scheduler: false,   // in cms.config.js
+</code></pre>
+<pre><code class="language-cron">* * * * *  cd /srv/site &amp;&amp; NODE_ENV=production pnpm exec gluon --env-file /etc/site.env schedule:run
+</code></pre>
+<p>The command needs the site's config, database and variables, as other
+<a href="cli.html#scheduled-publishing"><code>gluon</code> commands</a> do. It exits with 1 when an entry has failed for
+good, so let your scheduler tell somebody. Times are then as precise as the schedule: every minute here.</p>
+<p><strong>Static sites.</strong> A scheduled publish or unpublish changes what visitors see, so it starts a
+<a href="#static-sites-rebuild-when-content-changes">rebuild</a> like one done by hand. With a deploy hook,
+<code>gluon schedule:run</code> calls it before it exits. With <code>rebuild.inApp</code> the command <strong>cannot</strong> update
+the static pages, which live in the running server: leave <code>scheduler</code> on there.</p>
+<p><strong>After downtime</strong> everything overdue runs at once. The same is true <strong>after restoring a backup</strong>,
+which brings back the entries as they were when it was made, including ones carried out or
+cancelled since. To look first, set <code>scheduler: false</code> (and stop the cron job), start the app,
+check the lists and the entries, cancel what should not happen, then turn it back on.</p>
+<h2 id="search">Search</h2>
+<p><a href="search.html">Search</a> needs the migration that adds its table, and nothing else to run.</p>
+<ul>
+<li><p><strong>Existing content</strong> is indexed in the background when the app first starts with it, and again after
+a change to which fields are searched. Until that has finished a search can miss documents. To do
+it as a deploy step instead, run <code>gluon search:reindex</code> after <code>gluon migrate</code>. This is also the way
+on a serverless host, which may stop the background work.</p>
+</li>
+<li><p><strong>After importing data straight into the database</strong> (SQL, a dump, a script that bypasses Gluon), run
+<code>pnpm exec gluon search:reindex</code>.</p>
+</li>
+<li><p><strong>Static sites</strong> need a running server for search: a prerendered page cannot answer a query. Keep the
+search page and <code>/api/search</code> on the server (<code>export const prerender = false</code>).</p>
+</li>
+<li><p><strong>Limit the public endpoint.</strong> Each search reads the whole index, and Gluon does not rate-limit it.
+Do it in the proxy. With nginx, using your own search addresses:</p>
+<pre><code class="language-nginx"># in the http block
+limit_req_zone $binary_remote_addr zone=search:10m rate=2r/s;
+
+# in the server block, with the same proxy_set_header lines as `location /` below
+location = /api/search { limit_req zone=search burst=10 nodelay; proxy_pass http://127.0.0.1:3000; }
+location = /search     { limit_req zone=search burst=10 nodelay; proxy_pass http://127.0.0.1:3000; }
+</code></pre>
+<p>Add <code>/ar/search</code> and other language addresses too. <code>where[_search]</code> on the list endpoints costs the
+same, so consider a general limit on <code>/api/</code>. A page under another path, or SvelteKit's data request
+for it (<code>/search/__data.json</code>), needs its own line.</p>
+</li>
+</ul>
+<h2 id="behind-a-reverse-proxy">Behind a reverse proxy</h2>
+<p>Serve the site over HTTPS. For nginx:</p>
+<pre><code class="language-nginx">location / {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  client_max_body_size 25m;
+}
+</code></pre>
+<p>Then tell the app which proxies to believe, so it learns the visitor's real address. Rate limits
+are counted per address, so this matters: get it wrong and either everyone shares the proxy's
+limit, or an attacker picks a new address for every attempt by sending their own
+<code>X-Forwarded-For</code>. Choose <strong>one</strong> of these two ways:</p>
+<p><strong>1. Gluon's <code>trustedProxies</code></strong> (recommended). Leave adapter-node's <code>ADDRESS_HEADER</code> unset and
+list your proxies in <code>cms.config.js</code>:</p>
+<pre><code class="language-js">trustedProxies: ['127.0.0.1', '10.0.0.0/8'],   // addresses and CIDR ranges, IPv4 or IPv6
+// or: ['loopback', 'private']  (loopback, private and linklocal are named ranges)
+// or: 1                        (a number: that many proxies in front, like XFF_DEPTH)
+</code></pre>
+<p>Gluon takes the address that opened the connection (adapter-node's socket address) and reads
+<code>X-Forwarded-For</code> from right to left, skipping each hop that is a trusted proxy. The first address
+that is not a trusted proxy is the visitor. Anything further left was written by the visitor and
+is ignored, so a made-up header cannot choose the address. If that hop is not a valid IP address,
+or a numeric <code>trustedProxies</code> asks for more hops than the request has, the address is unknown and
+the request is <a href="auth.html#rate-limits">rate limited in a shared bucket</a>. Your own code can use the
+same address with <code>cms.clientAddress(event)</code>.</p>
+<p><strong>2. adapter-node's <code>ADDRESS_HEADER=X-Forwarded-For</code> and <code>XFF_DEPTH=1</code></strong> (the number of proxies
+in front of the app). Gluon then uses <code>event.getClientAddress()</code> as it is. Only set these when a
+proxy really is in front, or visitors can make up their own address.</p>
+<p>Do not combine them: with both set, <code>trustedProxies</code> still reads the socket address and the
+header itself (on adapter-node), so <code>ADDRESS_HEADER</code> has no effect on Gluon, but other code in
+your app would see a different address. On other adapters, where Gluon cannot see the socket,
+<code>trustedProxies</code> treats <code>getClientAddress()</code> as the nearest hop.</p>
+<p>Without either, every visitor seems to come from the proxy's address.</p>
+<p><strong>Several app servers</strong> behind a load balancer each count rate limits in their own memory unless
+you share the counts: set <code>rateLimit: { store: 'database' }</code> (a table in your Postgres database,
+created by your next migration) or pass a Redis-backed store. See <a href="auth.html#stores">auth.md</a>. In
+production on Postgres, Gluon warns at startup while the memory store is in use.</p>
+<p>Do not let a cache in front of the app store pages that set or depend on cookies. Responses for
+signed-in users and previews are sent as <code>private, no-store</code>.</p>
+<h2 id="several-servers-and-serverless-hosts">Several servers and serverless hosts</h2>
+<p>Nothing that one instance writes may stay only on its own disk:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>What</th>
+  <th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Database</td>
+  <td><a href="postgres.html">Postgres</a></td>
+</tr>
+<tr>
+  <td>Uploaded files</td>
+  <td><a href="media.html#s3-compatible-storage"><code>s3Storage</code></a>, or one disk that every server shares</td>
+</tr>
+<tr>
+  <td>Login rate limits</td>
+  <td><code>rateLimit: { store: 'database' }</code> (see <a href="#behind-a-reverse-proxy">Behind a reverse proxy</a>)</td>
+</tr>
+<tr>
+  <td>Migrations</td>
+  <td><code>gluon migrate</code> as a deploy step, not <code>migrate: 'onStartup'</code></td>
+</tr>
+<tr>
+  <td>Static pages</td>
+  <td><a href="#rebuilding-with-a-deploy-hook">a deploy hook</a>, not <code>rebuild.inApp</code></td>
+</tr>
+<tr>
+  <td>Scheduled publishing</td>
+  <td>on servers that always run, nothing to do; else <a href="#scheduled-publishing"><code>schedule:run</code> from cron</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>Every instance needs the same <code>GLUON_SECRET</code>, <code>ORIGIN</code> and storage settings. Give each site its own
+bucket, or its own <code>prefix</code>; never let a staging copy write to production's.</p>
+<p>Serverless hosts also limit the size of a request, often below the largest file you allow; uploads
+pass through the app. Gluon v1 is built and tested for a long-running Node server: no serverless
+host has been tried.</p>
+<h2 id="content-security-policy-with-publicurl">Content Security Policy with <code>publicURL</code></h2>
+<p>With <a href="media.html#private-or-public"><code>publicURL</code></a> images come from another origin, on the site and in
+the admin panel. If you set a Content Security Policy, add that origin to <code>img-src</code>, for example
+with SvelteKit's <code>kit.csp</code>:</p>
+<pre><code class="language-js">csp: {
+  mode: 'auto',
+  directives: { 'img-src': ['self', 'data:', 'blob:', 'https://files.example.com'] }
+}
+</code></pre>
+<p>(<code>data:</code> is for blurred placeholders, <code>blob:</code> for the admin panel's preview before saving.) Without
+<code>publicURL</code> files come from your own address and need no change.</p>
+<h2 id="sqlite-or-postgres">SQLite or Postgres?</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th>SQLite</th>
+  <th>Postgres</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>One server, a corporate or editorial site</td>
+  <td>a good fit</td>
+  <td>works</td>
+</tr>
+<tr>
+  <td>Several app servers</td>
+  <td>no</td>
+  <td>yes</td>
+</tr>
+<tr>
+  <td>Nothing else to run and back up</td>
+  <td>yes</td>
+  <td>no</td>
+</tr>
+</tbody>
+</table></div>
+<p>You can start with SQLite, but Gluon does not copy content between databases.
+See <a href="postgres.html">postgres.md</a>.</p>
+<p><strong>Simultaneous writes on SQLite.</strong> SQLite allows one writer at a time. Within one process, Gluon
+makes writes wait their turn, so two editors saving together both succeed; reads do not wait. Know
+these limits:</p>
+<ul>
+<li><strong>One transaction holds up every other write until it ends.</strong> Hooks up to and including
+<code>beforeChange</code> run inside it, so do slow work, such as calling another service, in <code>afterChange</code>,
+which runs after the commit. A write fails with <code>SQLITE_BUSY</code> if one other transaction stays open
+for more than 5 seconds while it waits; change that with
+<code>sqliteAdapter({ busyTimeout: 10_000 })</code> (in ms). A long queue of short writes does not count.</li>
+<li><strong>A write made inside such a hook must pass <code>req</code></strong>, so that it joins the open transaction. Without
+<code>req</code> it waits for the transaction it was called from, and fails after <code>busyTimeout</code>.</li>
+<li><strong>Processes do not share the queue.</strong> Several processes on one file (a clustered server, or a
+script or <code>gluon</code> command that writes while the site runs) can still collide. SQLite then makes
+one wait for the other, and while it waits, for up to <code>busyTimeout</code>, that whole process stops
+answering; after that the write fails with <code>SQLITE_BUSY</code>. Run one server process per SQLite file,
+or use Postgres.</li>
+</ul>
+<p>With several servers, also note that login rate limits are counted per server unless you set
+<code>rateLimit: { store: 'database' }</code> (see <a href="#behind-a-reverse-proxy">Behind a reverse proxy</a>), and
+that uploads must be <a href="media.html#s3-compatible-storage">in a bucket</a> or on a disk they all share.</p>
+<h2 id="backups">Backups</h2>
+<p>Back up the <strong>database and the uploaded files together</strong>: entries refer to files by name.
+<code>gluon backup</code> does both in one encrypted file:</p>
+<pre><code class="language-bash">pnpm exec gluon backup:keygen   # once: store the result securely
+# Supply GLUON_BACKUP_KEY in the environment for both commands below.
+pnpm exec gluon backup --out /var/backups/site/
+pnpm exec gluon backup:verify /var/backups/site/gluon-sqlite-20261221T020000Z.gluonbak
+</code></pre>
+<p>A backup holds:</p>
+<ul>
+<li><strong>The database.</strong> SQLite is copied through SQLite itself (<code>VACUUM INTO</code>), so the copy is
+consistent while the site runs; the live <code>.db</code> file, which has a WAL beside it, is never copied.
+Postgres is dumped with <code>pg_dump</code> (Gluon's tables only, in its schema). <code>pg_dump</code> and
+<code>pg_restore</code> must be on <code>PATH</code>, or in the folder named by <code>GLUON_PG_BIN</code>, and be the server's
+major version or newer. The adapter needs <code>url</code> (not <code>pool</code> or <code>pglite</code>).</li>
+<li><strong>The uploaded files</strong>: those of the local upload folders (<code>localDiskStorage</code>), and those in a
+bucket or in any other storage that can list its files. The files of a storage without <code>list</code> are
+not included; back them up where they live. The command says which collections it left out.</li>
+<li><strong>A manifest</strong>: Gluon version, dialect, the migrations applied, and a SHA-256 of every file.</li>
+</ul>
+<p>The file is encrypted with AES-256-GCM under <code>GLUON_BACKUP_KEY</code> (base64 of 32 random bytes), which
+also detects any change to it. Without a key <code>gluon backup</code> refuses to run; <code>--no-encrypt</code> writes a
+plain <code>.tar</code> instead, for a destination that encrypts by itself.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>gluon backup [--out &lt;file or dir/&gt;] [--skip-remote-files]</code></td>
+  <td>Default: <code>backups/gluon-&lt;dialect&gt;-&lt;time&gt;.gluonbak</code>. Never overwrites a file. <code>--skip-remote-files</code> leaves out the files in buckets and other remote storage.</td>
+</tr>
+<tr>
+  <td><code>gluon backup:verify &lt;file&gt;</code></td>
+  <td>A restore drill into a temporary folder: checks the key, the GCM tag and every checksum, then opens the database copy (SQLite: <code>PRAGMA integrity_check</code>, migrations, document counts, every uploaded file a document refers to). Postgres: checks the dump with <code>pg_restore --list</code>; add <code>--scratch-url &lt;empty database&gt;</code> to restore into it, check it and empty it again. Exits 1 on any problem.</td>
+</tr>
+<tr>
+  <td><code>gluon restore &lt;file&gt;</code></td>
+  <td>Into the configured database and storage. Refuses a target that is not empty unless <code>--force</code>, and a backup whose database has migrations this project lacks (made by a newer version of the site) unless <code>--allow-migration-mismatch</code>. Migrations newer than the backup are reported: run <code>gluon migrate</code> afterwards.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Restoring.</strong> Stop the app first. On SQLite, <code>--force</code> keeps the replaced database and upload
+folder beside the new ones as <code>*.pre-restore-&lt;time&gt;</code>; delete them once the site checks out. On
+Postgres, <code>pg_restore</code> replaces Gluon's tables in one transaction; take a fresh backup before
+restoring over data you may still want.</p>
+<h3 id="files-in-a-bucket">Files in a bucket</h3>
+<p>A backup downloads every file of the collections that use the bucket, into the archive. It is
+therefore as large as those files plus the database (images do not compress much), and takes as
+long as downloading them; your provider may charge for the traffic. The database is copied first,
+then the files. A file deleted in between is left out, and the command says so.</p>
+<p><code>--skip-remote-files</code> leaves the bucket's files out. The backup then restores the database only, so
+use it only when the files are protected in another way.</p>
+<p><strong>Bucket versioning</strong> (where your provider has it) is a useful addition: it keeps deleted and
+replaced files for a while, and costs no transfer. It does not replace the backup, which keeps the
+database and the files together and away from the account that holds them.</p>
+<h3 id="restoring-into-a-bucket">Restoring into a bucket</h3>
+<p><code>gluon restore</code> puts each file into the storage that now serves its collection. That may be another
+kind than it came from: a backup made from disk can be restored into a bucket, and the reverse.</p>
+<ul>
+<li>A restore <strong>never deletes anything in a bucket</strong>. Files the backup does not have stay there, and
+the command says how many.</li>
+<li>If there are already files for those collections, it refuses without <code>--force</code>.</li>
+<li>Missing files are written before the database is replaced; files with the same name but other
+content are replaced after it.</li>
+<li>There is no <code>.pre-restore</code> copy of a bucket, so a replaced file is gone unless the bucket has
+versioning.</li>
+</ul>
+<p>A restore with the site's own settings writes to the site's own bucket. For a restore drill,
+configure another bucket or <code>prefix</code> first.</p>
+<h3 id="moving-an-existing-site-from-disk-to-a-bucket">Moving an existing site from disk to a bucket</h3>
+<p>The database does not change: documents refer to files by name, whatever keeps them.</p>
+<ol>
+<li><p>Back up: <code>gluon backup</code>, then <code>gluon backup:verify</code> on the result.</p>
+</li>
+<li><p>Create a private bucket and a key with <a href="media.html#what-the-key-needs">these permissions</a>. Add
+<a href="media.html#s3-compatible-storage"><code>s3Storage</code></a> to the config that the new release will use. The
+site keeps running on the old release.</p>
+</li>
+<li><p>With that config and its variables, check the bucket: <code>pnpm exec gluon uploads:check</code>.</p>
+</li>
+<li><p>Copy the files, while the site runs:</p>
+<pre><code class="language-bash">pnpm exec gluon uploads:import /srv/site/uploads
+</code></pre>
+<p>It copies <code>&lt;folder&gt;/&lt;collection&gt;/&lt;file&gt;</code> into the configured storage. Files already there with
+the same size are skipped, so it can be run again. A file with the same name and another size is
+reported as a conflict, and the command then exits with 1. It changes no document and deletes
+nothing.</p>
+</li>
+<li><p>Deploy the new release, and stop every process of the old one.</p>
+</li>
+<li><p><strong>Run <code>uploads:import</code> again</strong>, to copy what was uploaded on the old release in the meantime.
+Until then those files are missing from the new one, so keep the gap short, or ask editors not
+to upload during the move. A file deleted during the move stays in the bucket, unused.</p>
+</li>
+<li><p>Check the site and the media library, then run <code>gluon backup</code> and <code>gluon backup:verify</code>: the
+verify step reports files that a document refers to and the backup does not have.</p>
+</li>
+<li><p>Keep the old folder until all of that is fine. To go back, copy the files uploaded since
+from the bucket into the folder with your provider's tools, and deploy the old config.</p>
+</li>
+</ol>
+<h3 id="a-backup-plan">A backup plan</h3>
+<ul>
+<li><p><strong>Schedule.</strong> At least daily, and before every deploy that runs migrations. For example, with cron:</p>
+<pre><code class="language-cron">15 2 * * *  cd /srv/site &amp;&amp; . /etc/site-backup.env &amp;&amp; pnpm exec gluon backup --out /var/backups/site/ &amp;&amp; pnpm exec gluon backup:verify &quot;$(ls -t /var/backups/site/*.gluonbak | head -1)&quot;
+</code></pre>
+</li>
+<li><p><strong>Off-site copies.</strong> Copy each backup off the server (object storage in another account or
+region, ideally with versioning or object lock), so one compromised or lost machine does not take
+the backups with it. The file is already encrypted; any transfer tool will do.</p>
+</li>
+<li><p><strong>Keys apart from backups.</strong> Keep <code>GLUON_BACKUP_KEY</code> in a secrets manager or password manager,
+never next to the backups or in the repository. Without the key a backup cannot be read, so store
+it in two places. Use a different key from <code>GLUON_SECRET</code>. When you change the key, keep the old
+one for as long as you keep backups made with it: <code>backup:verify</code> names a backup's key id.</p>
+</li>
+<li><p><strong>Restore drills.</strong> Run <code>backup:verify</code> on every new backup (as above), and at least once a
+quarter restore a real backup into a staging copy of the site with <code>gluon restore</code>, then sign in
+and look at a few pages. Time it: that is how long an outage would last.</p>
+</li>
+<li><p><strong>Retention.</strong> For example 7 daily, 4 weekly and 12 monthly backups, deleted by your storage's
+lifecycle rules or a dated <code>find /var/backups/site -name '*.gluonbak' -mtime +7 -delete</code> for the
+local copies. Backups contain personal data (user accounts, password hashes): keep them no longer
+than your privacy policy allows.</p>
+</li>
+</ul>
+<h2 id="email">Email</h2>
+<p>Password resets need <code>config.email</code> (see <a href="auth.html#sending-email">auth.md</a>). In production Gluon
+warns loudly at startup when an auth collection exists but <code>email</code> is not set: resets would
+silently never arrive. After each change of provider, key or sender address, and once on every
+new server, run:</p>
+<pre><code class="language-bash">pnpm exec gluon email:test --to you@example.com
+</code></pre>
+<p>It exits with code 1 and the provider's (redacted) error if the message was not accepted, so it
+can also run as a post-deploy check.</p>
+<h2 id="logs-and-the-audit-log">Logs and the audit log</h2>
+<ul>
+<li>Gluon's own server log is <strong>redacted</strong>: passwords, reset links, session tokens, API keys,
+<code>Authorization</code> and <code>Cookie</code> headers never appear in it. SvelteKit logs unexpected errors
+itself; add a <code>handleError</code> that redacts them too (<a href="auth.html#logs-and-redaction">auth.md</a>).</li>
+<li>In production the <a href="audit-log.html">audit log</a> is on: one JSON line per sign-in, permission change
+and content change on stdout, marked <code>&quot;log&quot;: &quot;gluon.audit&quot;</code>. Send stdout to your log collector
+and keep those lines as long as your policy requires.</li>
+<li>To browse events in the admin panel, add the database sink
+(<code>audit: { sinks: ['console', 'database'] }</code>), then create and apply a migration for its table.</li>
+<li>The audit log records the visitor's address from <code>getClientAddress()</code>: set <code>ADDRESS_HEADER</code>
+behind a proxy (above), or every event shows the proxy's address.</li>
+</ul>
+<h2 id="running-on-bun">Running on Bun</h2>
+<p>Bun can run the same build: <code>bun build/index.js</code>. Gluon's unit tests pass on Bun, and the example
+site's end-to-end tests pass with its built server running on Bun (1.4.5, SQLite). Node is still
+the platform we recommend, as it is where the admin panel is tested most.</p>
+<p>That run was before <a href="#updating-pages-inside-the-app"><code>gluon start</code></a> existed. <code>gluon start</code> has not
+been tested on Bun.</p>
+<h2 id="the-first-administrator">The first administrator</h2>
+<p>In development, <code>/admin</code> on an empty database offers to create the first account to whoever opens
+it. In production that screen is <strong>locked</strong>, so a stranger who finds a new deployment first cannot
+claim it. Create the account in one of these ways, before the address is public:</p>
+<ol>
+<li><p><strong>On the server, with the CLI</strong> (recommended). It asks for the password without showing it, and
+never takes it as an argument:</p>
+<pre><code class="language-bash">pnpm exec gluon create-admin --email you@example.com --name &quot;Your Name&quot;
+# or, from a secret store, on stdin:
+printf '%s' &quot;$ADMIN_PASSWORD&quot; | pnpm exec gluon create-admin --email you@example.com --name &quot;Your Name&quot;
+</code></pre>
+<p>Other required fields of the users collection go in <code>--data '{&quot;team&quot;:&quot;web&quot;}'</code>. The account gets
+every option of the <code>roles</code> field. Once accounts exist it refuses, unless you pass
+<code>--additional</code> (for example to recover from a lost admin account).</p>
+</li>
+<li><p><strong>With a setup token.</strong> Set <code>GLUON_SETUP_TOKEN</code> to a fresh random value (not the secret),
+restart, and open <code>/admin</code>: the form asks for the token. It is compared in constant time, works
+only while there are no accounts, and should be removed from the environment afterwards. Over
+the REST API send it as <code>X-Gluon-Setup-Token</code> or <code>setupToken</code> in the body.</p>
+</li>
+<li><p><strong>From a script</strong> with the Local API (<code>overrideAccess: true</code>), as <code>apps/example/scripts/seed.js</code>
+does.</p>
+</li>
+</ol>
+<p><code>GLUON_ALLOW_OPEN_FIRST_USER=true</code> brings back the open screen in production, for a server that
+nobody else can reach yet.</p>
+<h2 id="checklist">Checklist</h2>
+<ul>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/><code>NODE_ENV=production</code>, a fresh <code>GLUON_SECRET</code> generated for this server, <code>ORIGIN</code> with <code>https://</code></li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>No development values: nothing copied from <code>.env.example</code> or a development <code>.env</code>; <code>push</code> off;
+<code>GLUON_ALLOW_INSECURE_HTTP</code> and <code>GLUON_ALLOW_OPEN_FIRST_USER</code> not set</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>The server starts without a &quot;production checks&quot; error</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>The site's own pages send security headers (Gluon sets them on the admin panel and the API only):
+see <code>apps/example/src/hooks.server.js</code></li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/><code>ADDRESS_HEADER</code> if there is a proxy; <code>BODY_SIZE_LIMIT</code> if there are uploads</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>Migrations committed and applied</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>With scheduled publishing on a host that does not run all the time: <code>scheduler: false</code> and
+<code>gluon schedule:run</code> from cron</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>With <code>rebuild.inApp</code>: the server started with <code>gluon start</code>, one process, public pages with
+<code>prerender = 'auto'</code></li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>The first administrator created with <code>gluon create-admin</code> (or a setup token) before the site
+is public; <code>GLUON_SETUP_TOKEN</code> removed afterwards</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>Database and uploads on persistent disks (or uploads in a bucket, and <code>gluon uploads:check</code>
+passes), backed up with <code>gluon backup</code> to another place, and a restore tried</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/><code>GLUON_BACKUP_KEY</code> stored apart from the backups</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/><code>config.email</code> set, or password resets cannot be sent (<a href="auth.html#sending-email">auth.md</a>),
+and <code>pnpm exec gluon email:test --to …</code> succeeds on the server</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>stdout (with the <code>gluon.audit</code> JSON lines) goes to a log collector; <code>handleError</code> redacts
+what SvelteKit logs</li>
+<li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled/>Access rules checked while signed out: try <code>/api/&lt;collection&gt;</code> in a private window</li>
+</ul>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../deployment.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html" aria-current="page">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

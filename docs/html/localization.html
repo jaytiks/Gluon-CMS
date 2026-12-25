@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Languages, Arabic and right to left | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="languages-arabic-and-right-to-left">Languages, Arabic and right to left</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#content-languages">Content languages</a></li><li><a href="#the-admin-panel-in-arabic">The admin panel in Arabic</a></li><li><a href="#limits-in-this-version">Limits in this version</a></li></ul></details></nav>
+<p>Gluon has two kinds of language:</p>
+<ul>
+<li><strong>Content languages</strong> (locales): the languages your site's content is written in, such as
+English and Arabic. Fields marked <code>localized: true</code> hold one value per locale.</li>
+<li><strong>The admin interface language</strong>: the language of the admin panel's own buttons and messages,
+English or Arabic, chosen by each editor.</li>
+</ul>
+<p>They are independent: an editor can use the panel in English while writing Arabic content.</p>
+<h2 id="content-languages">Content languages</h2>
+<pre><code class="language-js">// cms.config.js
+localization: {
+  locales: [
+    { code: 'en', label: 'English' },
+    { code: 'ar', label: 'العربية' } // dir: 'rtl' is worked out from the language code
+  ],
+  defaultLocale: 'en',
+  fallback: true // empty values in another locale fall back to the default locale (default true)
+}
+</code></pre>
+<pre><code class="language-js">{ name: 'title', type: 'text', localized: true }   // one value per language
+{ name: 'slug', type: 'text' }                     // one value shared by every language
+</code></pre>
+<ul>
+<li>Reads take <code>locale</code> (default: the default locale) or <code>'all'</code> for every language at once:
+<code>{ title: { en: 'Water', ar: 'مياه' } }</code>.</li>
+<li>Writes take one <code>locale</code>: the localized fields are written in that language, the shared ones
+for everyone.</li>
+<li>Mark whole <code>array</code>, <code>blocks</code> and <code>group</code> fields as localized, not fields inside them, so each
+language can have its own sections.</li>
+<li>With drafts, each language is <strong>published separately</strong>: see <a href="drafts.html">drafts.md</a>.</li>
+</ul>
+<h3 id="urls-ar">URLs: <code>/ar/…</code></h3>
+<p>URLs use the same slug in every language: <code>/pages/about</code> and <code>/ar/pages/about</code>. <code>cms.handle</code>
+reads the language from the first part of the path: a locale code there (<code>/ar/…</code>) means that
+locale, anything else means the default locale. It then sets:</p>
+<ul>
+<li><code>locals.locale</code>: <code>'ar'</code> or <code>'en'</code> (<code>null</code> on admin and API paths, or without localization);</li>
+<li><code>locals.cms</code>: reads default to that locale, so a page's <code>load</code> needs no <code>locale</code> argument;</li>
+<li><code>%gluon.lang%</code> and <code>%gluon.dir%</code> in <code>app.html</code>.</li>
+</ul>
+<pre><code class="language-html">&lt;!-- src/app.html --&gt;
+&lt;html lang=&quot;%gluon.lang%&quot; dir=&quot;%gluon.dir%&quot;&gt;
+</code></pre>
+<p>Give your routes an optional language parameter. In SvelteKit 3, parameter matchers are Standard
+Schema validators exported from <code>src/params.js</code>; a small one can be written by hand:</p>
+<pre><code class="language-js">// src/params.js
+export const params = {
+  lang: {
+    '~standard': {
+      version: 1,
+      vendor: 'my-site',
+      validate: (value) =&gt; (value === 'ar' ? { value } : { issues: [{ message: 'Not a site language.' }] })
+    }
+  }
+};
+</code></pre>
+<pre><code class="language-js">// src/routes/(site)/[[lang=lang]]/pages/[slug]/+page.server.js
+import { error } from '@sveltejs/kit';
+
+export async function load({ params, locals }) {
+  const { docs } = await locals.cms.find({ collection: 'pages', where: { slug: { equals: params.slug } }, limit: 1 });
+  if (!docs.length) error(404);
+  return { page: docs[0] };
+}
+</code></pre>
+<h3 id="right-to-left-content">Right-to-left content</h3>
+<ul>
+<li>With <code>dir=&quot;rtl&quot;</code> on <code>&lt;html&gt;</code>, write your site's CSS with logical properties
+(<code>margin-inline-start</code>, <code>padding-inline</code>, <code>text-align: start</code>) and it mirrors by itself.</li>
+<li>Rich text from <code>&lt;RichText&gt;</code> and <code>richTextToHTML()</code> marks paragraphs and headings
+<code>dir=&quot;auto&quot;</code> and gives lists and quotes the direction of their first letter, so an English
+sentence inside Arabic content (or the reverse) lays out correctly.</li>
+<li>Numbers and dates: Gluon's admin always shows Western digits (0–9). On your site, format with
+<code>Intl</code> and the <code>-u-nu-latn</code> extension to do the same: <code>new Intl.DateTimeFormat('ar-u-nu-latn')</code>.</li>
+</ul>
+<h2 id="the-admin-panel-in-arabic">The admin panel in Arabic</h2>
+<p>Each editor chooses the interface language with the button in the panel's header (also on the
+sign-in pages). The choice is kept in a cookie (<code>gluon_admin_lang</code>, one year, for the admin path
+only). The default for everyone else:</p>
+<pre><code class="language-js">admin: { language: 'ar' } // 'en' (default) or 'ar'
+</code></pre>
+<p>In Arabic the whole panel is right to left: navigation on the right, mirrored layout and
+direction-dependent icons (undo, redo, lists), and every built-in text translated, including
+Gluon's own validation and sign-in messages. Dates use Arabic month names with Western digits.</p>
+<p><strong>Your labels are shown as you write them.</strong> Give collections, fields, options and descriptions
+both languages:</p>
+<pre><code class="language-js">{
+  slug: 'products',
+  labels: { singular: { en: 'Product', ar: 'منتج' }, plural: { en: 'Products', ar: 'المنتجات' } },
+  fields: [
+    { name: 'name', type: 'text', label: { en: 'Name', ar: 'الاسم' }, localized: true },
+    {
+      name: 'range',
+      type: 'select',
+      label: { en: 'Range', ar: 'المجموعة' },
+      options: [{ value: 'still', label: { en: 'Still', ar: 'مياه راكدة' } }]
+    }
+  ]
+}
+</code></pre>
+<p>A label written only in English is shown in English in the Arabic panel. Gluon isolates it from
+the Arabic around it (with <code>&lt;bdi&gt;</code> or Unicode isolate marks), so punctuation stays in place.
+Messages from your own <code>validate</code> functions and hooks are shown as written; to translate them,
+use <code>req.locale</code> or return text in both languages.</p>
+<p><strong>Content language in the panel.</strong> The &quot;Content language&quot; menu chooses which locale an edit form
+writes. Localized inputs take that language's direction, so Arabic is typed right to left even in
+the English interface.</p>
+<h2 id="limits-in-this-version">Limits in this version</h2>
+<ul>
+<li>The panel's interface is available in English and Arabic only.</li>
+<li>The language is read from the URL prefix only; a custom <code>resolveLocale</code> function is
+<a href="roadmap.html#planned">planned</a>.</li>
+<li>The current interface language is module state on the server, set at the start of each admin
+page render. This is safe because Svelte renders a page synchronously. If you turn on Svelte's
+experimental asynchronous server rendering, check the admin panel's language under concurrent
+requests.</li>
+</ul>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../localization.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html" aria-current="page">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

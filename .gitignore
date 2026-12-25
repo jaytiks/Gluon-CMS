@@ -1,0 +1,22 @@
+node_modules/
+.DS_Store
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+coverage/
+dist/
+.svelte-kit/
+# Uploaded files, not packages/gluon-cms/src/uploads (source code).
+/uploads/
+/apps/*/uploads/
+packages/*/test/.tmp/
+packages/*/types/
+# Backups (gluon backup): keep them off the repository, encrypted or not.
+/backups/
+/apps/*/backups/
+*.gluonbak
+# Claude Code: local skills and settings.
+/.claude/

@@ -1,0 +1,434 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>REST API reference | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="rest-api-reference">REST API reference</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#mounting">Mounting</a></li><li><a href="#who-is-calling">Who is calling</a></li><li><a href="#endpoints">Endpoints</a></li><li><a href="#query-parameters">Query parameters</a></li><li><a href="#search">Search</a></li><li><a href="#trash">Trash</a></li><li><a href="#scheduled-publishing">Scheduled publishing</a></li><li><a href="#refusing-to-overwrite-a-newer-change">Refusing to overwrite a newer change</a></li><li><a href="#request-bodies">Request bodies</a></li><li><a href="#errors">Errors</a></li><li><a href="#security">Security</a></li></ul></details></nav>
+<p>The REST API is generated for every collection and global. It calls the same operations as the
+Local API, so validation, access control and hooks are identical.</p>
+<h2 id="mounting">Mounting</h2>
+<pre><code class="language-js">// src/hooks.server.js
+import { cms } from '#lib/server/cms.js';
+export const handle = cms.handle;   // or sequence(cms.handle, yourHandle)
+</code></pre>
+<pre><code class="language-js">// src/routes/api/[...path]/+server.js
+export { GET, POST, PATCH, DELETE, OPTIONS } from 'gluon-cms/sveltekit/rest';
+</code></pre>
+<p>The base path is <code>routes.api</code> (default <code>/api</code>). Your own routes under <code>/api</code> still work, because
+SvelteKit prefers the more specific route, but a collection cannot share a slug with one of them.</p>
+<h2 id="who-is-calling">Who is calling</h2>
+<ul>
+<li><strong>Browser:</strong> the session cookie set by <code>POST /api/&lt;auth&gt;/login</code>.</li>
+<li><strong>Other programs:</strong> an API key: <code>Authorization: users API-Key gk_…</code>.</li>
+<li><strong>Neither:</strong> an anonymous visitor; only what access control allows for <code>user: null</code>.</li>
+</ul>
+<h2 id="endpoints">Endpoints</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Method &amp; path</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>GET /api/:collection</code></td>
+  <td>find (paginated)</td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/count</code></td>
+  <td>count</td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/:id</code></td>
+  <td>find by id</td>
+</tr>
+<tr>
+  <td><code>POST /api/:collection</code></td>
+  <td>create → <code>201 { doc, message }</code></td>
+</tr>
+<tr>
+  <td><code>PATCH /api/:collection/:id</code></td>
+  <td>update → <code>{ doc, message }</code></td>
+</tr>
+<tr>
+  <td><code>DELETE /api/:collection/:id</code></td>
+  <td>delete, or move to the trash → <code>{ doc, message }</code></td>
+</tr>
+<tr>
+  <td><code>DELETE /api/:collection-folders/:id?folders=…&amp;files=…</code></td>
+  <td>delete a <a href="media.html#from-code">media folder</a> with everything in it</td>
+</tr>
+<tr>
+  <td><code>POST /api/:collection/:id/restore</code></td>
+  <td>take a document out of the <a href="#trash">trash</a> → <code>{ doc, message }</code></td>
+</tr>
+<tr>
+  <td><code>GET /api/search?q=…</code></td>
+  <td><a href="#search">search</a> the collections that have <code>search</code></td>
+</tr>
+<tr>
+  <td><code>GET /api/globals/:slug</code></td>
+  <td>read a global</td>
+</tr>
+<tr>
+  <td><code>POST /api/globals/:slug</code></td>
+  <td>update a global → <code>{ result, message }</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/:collection/:id/publish</code>, <code>…/unpublish</code></td>
+  <td>publish or unpublish (<code>?locale=ar</code>, <code>?locale=all</code>)</td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/:id/schedule</code></td>
+  <td>what is <a href="#scheduled-publishing">scheduled</a> → <code>{ docs }</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/:collection/:id/schedule</code></td>
+  <td>set or cancel dates → <code>{ entries, problems, message }</code></td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/:id/versions</code></td>
+  <td>versions of a document</td>
+</tr>
+<tr>
+  <td><code>GET /api/:collection/versions/:versionId</code></td>
+  <td>one version</td>
+</tr>
+<tr>
+  <td><code>POST /api/:collection/versions/:versionId/restore</code></td>
+  <td>restore a version</td>
+</tr>
+<tr>
+  <td><code>POST /api/globals/:slug/publish</code>, <code>/unpublish</code>, <code>GET /versions</code>, <code>GET</code>/<code>POST /schedule</code>, …</td>
+  <td>the same for globals</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/login</code></td>
+  <td><code>{ email, password }</code> → <code>{ user, expiresAt }</code> + session cookie, or a two-factor challenge</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/mfa/verify</code></td>
+  <td><code>{ token, code }</code> → completes a pending sign-in and sets the session cookie</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/logout</code></td>
+  <td>ends the session, clears the cookie</td>
+</tr>
+<tr>
+  <td><code>GET /api/:auth/me</code></td>
+  <td><code>{ user, expiresAt }</code>, or <code>{ user: null }</code></td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/forgot-password</code></td>
+  <td><code>{ email }</code> → always the same message</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/reset-password</code></td>
+  <td><code>{ token, password }</code> → <code>{ user, expiresAt }</code> + session cookie, or a two-factor challenge</td>
+</tr>
+<tr>
+  <td><code>GET /api/:auth/first-register</code></td>
+  <td><code>{ needed: true/false, mode: 'open' \| 'token' \| 'locked' }</code> (admin user collection only; see <a href="auth.html#the-first-user">auth.md</a>)</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/first-register</code></td>
+  <td>create the first user → <code>201 { user, expiresAt }</code> + cookie. With <code>mode: 'token'</code>, send the setup token as <code>X-Gluon-Setup-Token</code> or <code>setupToken</code> in the body; with <code>mode: 'locked'</code> it is refused (403)</td>
+</tr>
+<tr>
+  <td><code>GET /api/:auth/api-keys</code></td>
+  <td>the signed-in user's keys (without the keys themselves)</td>
+</tr>
+<tr>
+  <td><code>POST /api/:auth/api-keys</code></td>
+  <td><code>{ name }</code> → <code>201 { id, name, prefix, createdAt, key }</code>; the key is shown once</td>
+</tr>
+<tr>
+  <td><code>DELETE /api/:auth/api-keys/:id</code></td>
+  <td>revoke a key</td>
+</tr>
+</tbody>
+</table></div>
+<p>If <code>mfaRequired</code> is true, HTTP 200 means the first step succeeded, <strong>not</strong> that a session exists.
+Pass the returned <code>mfaToken</code> as <code>token</code> to the verification endpoint. See
+<a href="auth.html#two-factor-authentication">two-factor authentication</a> for enrollment and recovery.</p>
+<p><code>:auth</code> is the slug of an auth collection, such as <code>users</code>. API keys can be managed only from a
+signed-in browser session. Uploads are described in <a href="media.html">media.md</a>, drafts and versions in
+<a href="drafts.html#rest-api">drafts.md</a>: add <code>?draft=true</code> to read drafts or to save without publishing.</p>
+<h2 id="query-parameters">Query parameters</h2>
+<p>Bracket notation, or JSON in the parameter:</p>
+<pre><code>GET /api/insights?where[status][equals]=published&amp;where[or][0][featured][equals]=true&amp;sort=-publishedAt&amp;limit=6&amp;depth=1&amp;locale=ar
+GET /api/insights?where={&quot;slug&quot;:{&quot;equals&quot;:&quot;water&quot;}}
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Parameter</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>where</code></td>
+  <td>See <a href="local-api.html#where">Local API: where</a>. Values are converted to each field's type.</td>
+</tr>
+<tr>
+  <td><code>sort</code></td>
+  <td><code>sort=-publishedAt</code> or <code>sort=-publishedAt,title</code></td>
+</tr>
+<tr>
+  <td><code>limit</code></td>
+  <td>Default 10, at most 100. <code>0</code> means 100.</td>
+</tr>
+<tr>
+  <td><code>page</code></td>
+  <td>Default 1.</td>
+</tr>
+<tr>
+  <td><code>depth</code></td>
+  <td>Relationship depth, capped at <code>maxDepth</code>.</td>
+</tr>
+<tr>
+  <td><code>select</code></td>
+  <td><code>select[title]=true&amp;select[seo][title]=true</code></td>
+</tr>
+<tr>
+  <td><code>trash</code></td>
+  <td><code>true</code>: the <a href="#trash">trash</a> instead of the live documents.</td>
+</tr>
+<tr>
+  <td><code>locale</code>, <code>fallback-locale</code></td>
+  <td>As in the Local API (<code>fallback-locale=none</code> turns fallback off).</td>
+</tr>
+</tbody>
+</table></div>
+<p>Keys such as <code>__proto__</code> and <code>constructor</code>, nesting deeper than 8 levels and more than 500
+parameters are refused.</p>
+<h2 id="search">Search</h2>
+<p>Only when a collection has <a href="search.html"><code>search</code></a>; otherwise this address is a <code>404</code>.</p>
+<pre><code>GET /api/search?q=mineral+water&amp;collections=pages,posts&amp;locale=ar&amp;limit=10&amp;page=1
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Parameter</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>q</code></td>
+  <td>The words. Without any, the answer is an empty page.</td>
+</tr>
+<tr>
+  <td><code>collections</code></td>
+  <td>Comma-separated. Left out: every searchable collection the caller may read.</td>
+</tr>
+<tr>
+  <td><code>locale</code>, <code>fallback-locale</code></td>
+  <td>As elsewhere. <code>locale=all</code> is a <code>400</code>.</td>
+</tr>
+<tr>
+  <td><code>limit</code>, <code>page</code></td>
+  <td><code>limit</code>: 1 to 100 (default 10; unlike lists, <code>0</code> is a <code>400</code>). <code>page</code>: default 1.</td>
+</tr>
+<tr>
+  <td><code>depth</code></td>
+  <td>Relationship depth of each <code>doc</code> (default 0).</td>
+</tr>
+<tr>
+  <td><code>draft</code></td>
+  <td><code>true</code>: drafts where the caller may read them.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The answer is <code>{ docs, totalDocs, limit, page, totalPages, hasPrevPage, hasNextPage, prevPage, nextPage }</code>, each of <code>docs</code> being <code>{ collection, id, title, titleParts, excerpt, score, doc }</code> (see
+<a href="search.html#search-from-code">search.md</a>). <code>doc</code> is the whole document as the caller may read it.</p>
+<p>An unknown or unsearchable collection is a <code>400</code>, one the caller may not read a <code>403</code>. Gluon does not
+rate-limit searches: <a href="deployment.html#search">do it in the proxy</a>. To narrow an ordinary list instead,
+use <code>where[_search][like]=words</code> on <code>GET /api/:collection</code> or <code>…/count</code>.</p>
+<h2 id="trash">Trash</h2>
+<p>For collections with <a href="config.html#trash"><code>trash</code></a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Request</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>DELETE /api/pages/:id</code></td>
+  <td>move to the trash (<code>message: &quot;Moved to trash.&quot;</code>)</td>
+</tr>
+<tr>
+  <td><code>GET /api/pages?trash=true</code></td>
+  <td>list the trash (also <code>/api/pages/count?trash=true</code> and <code>/api/pages/:id?trash=true</code>)</td>
+</tr>
+<tr>
+  <td><code>POST /api/pages/:id/restore</code></td>
+  <td>restore (<code>message: &quot;Restored.&quot;</code>)</td>
+</tr>
+<tr>
+  <td><code>DELETE /api/pages/:id?trash=true</code></td>
+  <td>delete permanently (<code>message: &quot;Deleted.&quot;</code>); only a document that is in the trash, else <code>404</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>All need <code>delete</code> access; reading the trash also needs <code>read</code> and, with drafts, <code>readVersions</code>.
+<code>?trash=true</code> on a collection without <code>trash</code> is a <code>400</code>. <code>POST /api/:collection/versions/:versionId/restore</code>
+is something else: it restores an old version.</p>
+<h2 id="scheduled-publishing">Scheduled publishing</h2>
+<p>For collections and globals with <a href="drafts.html#scheduled-publishing"><code>versions.drafts.schedule</code></a>.</p>
+<pre><code>POST /api/pages/:id/schedule?locale=ar
+{ &quot;publishAt&quot;: &quot;2027-03-01T09:00:00+03:00&quot;, &quot;unpublishAt&quot;: null }
+</code></pre>
+<p>A date (ISO 8601 with <code>Z</code> or an offset) sets it, <code>null</code> cancels it, a key left out keeps it; give at
+least one. <code>?locale=all</code> is every language. The answer is
+<code>{ entries, problems, message: &quot;Scheduled.&quot; }</code>; <code>problems</code> lists what would stop the draft being
+published now, and the dates are saved even so.</p>
+<p><code>GET /api/pages/:id/schedule</code> answers <code>{ docs: [...] }</code>, every language by date, each
+<code>{ locale, action, at, author, failedAt, errors }</code>. Globals use <code>/api/globals/:slug/schedule</code>.</p>
+<p><code>POST</code> needs <code>update</code> and <code>GET</code> needs <code>readVersions</code>. A wrong date is <code>400</code> with the path
+<code>publishAt</code> or <code>unpublishAt</code>, as is a collection or global without scheduling. From a browser, the
+<a href="#security">cross-site rules</a> apply as to any write.</p>
+<h2 id="refusing-to-overwrite-a-newer-change">Refusing to overwrite a newer change</h2>
+<p>Add <code>expectedUpdatedAt</code> to an update, with the <code>updatedAt</code> of the document as you read it:</p>
+<pre><code>PATCH /api/insights/:id?expectedUpdatedAt=2026-12-23T09%3A15%3A00.000Z
+POST /api/globals/navigation?expectedUpdatedAt=2026-12-23T09%3A15%3A00.000Z
+</code></pre>
+<p>Encode the value for a URL (<code>encodeURIComponent</code> in JavaScript). This matters for a date with a
+<code>+</code> offset, because a bare <code>+</code> is read as a space. For a global that had never been saved, send
+<code>expectedUpdatedAt=null</code>. Without the parameter there is no check.</p>
+<p>If the document changed, nothing is written and the answer is <code>409</code>:</p>
+<pre><code class="language-json">{ &quot;errors&quot;: [{ &quot;message&quot;: &quot;This was changed by someone else after you opened it. Nothing was saved.&quot;, &quot;code&quot;: &quot;conflict&quot;, &quot;updatedAt&quot;: &quot;2026-12-23T09:20:41.512Z&quot; }] }
+</code></pre>
+<p><code>updatedAt</code> is the current value. It is <code>null</code> if the global does not exist. Read the document
+again before you retry. With drafts, read with <code>?draft=true</code>. The rules are the same as in the
+<a href="local-api.html#refusing-to-overwrite-a-newer-change">Local API</a>.</p>
+<h2 id="request-bodies">Request bodies</h2>
+<p>JSON (<code>Content-Type: application/json</code>), at most 1 MiB, an object at the top level. Other content
+types get <code>415</code>, except uploads: <code>POST</code> and <code>PATCH</code> on an upload collection also accept
+<code>multipart/form-data</code> with the file in a <code>file</code> part and the fields as JSON in <code>_payload</code>, up to
+the collection's <code>maxFileSize</code> (<code>413</code> beyond). Files are served from
+<code>GET /api/&lt;collection&gt;/file/&lt;filename&gt;</code>, with the document's read access. See
+<a href="media.html">media.md</a>.</p>
+<h2 id="errors">Errors</h2>
+<pre><code class="language-json">{ &quot;errors&quot;: [{ &quot;message&quot;: &quot;This field is required.&quot;, &quot;path&quot;: &quot;title&quot; }] }
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Status</th>
+  <th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>400</td>
+  <td>Validation failed (one entry per field, with <code>path</code>), bad query, bad JSON, invalid reset link</td>
+</tr>
+<tr>
+  <td>401</td>
+  <td>Login failed, invalid API key, API-key management without a session</td>
+</tr>
+<tr>
+  <td>403</td>
+  <td>Access refused, or a cross-site write (below)</td>
+</tr>
+<tr>
+  <td>404</td>
+  <td>No such collection, global or document, or not readable</td>
+</tr>
+<tr>
+  <td>405</td>
+  <td>Method not allowed (<code>Allow</code> header lists the allowed ones)</td>
+</tr>
+<tr>
+  <td>409</td>
+  <td><code>expectedUpdatedAt</code> did not match (<code>code: &quot;conflict&quot;</code>), or a <a href="media.html#from-code">media folder</a> is not empty (<code>code: &quot;folder_not_empty&quot;</code>)</td>
+</tr>
+<tr>
+  <td>413 / 415</td>
+  <td>Body too large / not JSON</td>
+</tr>
+<tr>
+  <td>429</td>
+  <td>Too many login or reset attempts from this address (<code>Retry-After</code> header)</td>
+</tr>
+<tr>
+  <td>500</td>
+  <td>A bug or outage: a generic message; details go to the server log</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="security">Security</h2>
+<ul>
+<li><strong>Cross-site requests (CSRF).</strong> The session cookie is <code>SameSite=Lax</code>, so browsers do not send it
+with cross-site writes. On top of that, any write that relies on the cookie must come from the
+same origin: a mismatching <code>Origin</code> header, or <code>Sec-Fetch-Site: cross-site</code>, gets <code>403</code>. Writes
+authenticated with an API key carry no ambient credentials and are not checked.</li>
+<li><strong>CORS</strong> is off by default. <code>cors: ['https://app.example.com']</code> in the config allows those
+origins to call the API with API keys. Cookies are never shared across origins.</li>
+<li>Every response has <code>X-Content-Type-Options: nosniff</code> and <code>Referrer-Policy: same-origin</code>.
+Responses for signed-in users are <code>Cache-Control: private, no-store</code>, so a shared cache never
+serves one user's data to another.</li>
+<li><code>limit</code> and <code>depth</code> are capped, so one request cannot load the whole database.</li>
+<li>Changing your own password or email address needs <code>currentPassword</code> next to the fields:
+<code>PATCH /api/users/:id</code> with <code>{ &quot;password&quot;: &quot;…&quot;, &quot;currentPassword&quot;: &quot;…&quot; }</code>.</li>
+<li>An API key cannot change the password or email address of its own user (<code>403</code>).</li>
+</ul>
+<h3 id="limits-of-a-request">Limits of a request</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th>At most</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>JSON body</td>
+  <td>1 MB, nested 500 levels deep</td>
+</tr>
+<tr>
+  <td><code>where</code></td>
+  <td>200 conditions, 1000 values in all, <code>and</code>/<code>or</code> nested 10 levels deep</td>
+</tr>
+<tr>
+  <td><code>sort</code></td>
+  <td>10 fields</td>
+</tr>
+</tbody>
+</table></div>
+<p>Beyond these the answer is <code>400</code> (<code>413</code> for a body that is too large). NUL characters are refused. An
+upload by somebody whose access rule says no is refused without reading the file, unless the rule looks at
+<code>data</code>.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../rest-api.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html" aria-current="page">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

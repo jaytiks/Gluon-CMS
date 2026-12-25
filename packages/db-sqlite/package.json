@@ -1,0 +1,42 @@
+{
+  "name": "@gluon-cms/db-sqlite",
+  "version": "0.1.0",
+  "description": "SQLite (libSQL) database adapter for Gluon CMS.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaytiks/Gluon-CMS.git",
+    "directory": "packages/db-sqlite"
+  },
+  "homepage": "https://github.com/jaytiks/Gluon-CMS/tree/main/packages/db-sqlite#readme",
+  "bugs": "https://github.com/jaytiks/Gluon-CMS/issues",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "types"
+  ],
+  "dependencies": {
+    "@gluon-cms/drizzle": "workspace:*",
+    "@libsql/client": "0.18.0",
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "0.45.4"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./types/index.d.ts",
+        "default": "./src/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

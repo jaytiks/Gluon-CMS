@@ -1,0 +1,311 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gluon CMS — Security Review | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="gluon-cms--security-review">Gluon CMS — Security Review</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#review-of-23-december-2026">Review of 23 December 2026</a></li><li><a href="#review-of-21-december-2026">Review of 21 December 2026</a></li><li><a href="#verdict">Verdict</a></li><li><a href="#attack-simulation--results-2222-blocked-sqlite--postgres">Attack simulation — results (22/22 blocked, SQLite + Postgres)</a></li><li><a href="#why-the-defenses-hold-highlights">Why the defenses hold (highlights)</a></li><li><a href="#findings">Findings</a></li><li><a href="#recommendation">Recommendation</a></li></ul></details></nav>
+<p>Two reviews so far: <a href="#review-of-23-december-2026">23 December 2026</a>, after edit conflicts, trash, scheduled
+publishing, S3 storage and search were added, and <a href="#review-of-21-december-2026">21 December 2026</a>.</p>
+<h2 id="review-of-23-december-2026">Review of 23 December 2026</h2>
+<p><strong>Scope:</strong> every package, the five new features and <code>apps/example</code>.
+<strong>Method:</strong> code review; attacks through the real REST handler on SQLite, PGlite and Postgres
+(<code>packages/gluon-cms/test/security-attacks.test.js</code>, which stays as a regression test); and raw HTTP requests against
+a local production build of the example site. <code>pnpm audit</code> reports no known vulnerabilities.</p>
+<p><strong>Everything found is fixed.</strong> Severity is our own estimate.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Severity</th>
+  <th>Found</th>
+  <th>Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>High</td>
+  <td>A filter across a relationship (<code>where[page.title][like]=…</code>) looked at the latest drafts of the target, so visitors could find out what an unpublished page says, a guess at a time.</td>
+  <td>It sees what the user may read: published content, in that language, unless drafts are asked for and allowed.</td>
+</tr>
+<tr>
+  <td>High</td>
+  <td>Failed sign-ins were counted by reading and then writing, so guesses sent at the same moment counted as one and slipped past the lockout. Two-factor codes, too.</td>
+  <td>Counted in one database statement, and the lock is checked again after the password.</td>
+</tr>
+<tr>
+  <td>Medium</td>
+  <td>On Postgres, simultaneous &quot;first user&quot; requests could each create an administrator (with open or token registration, on an empty site).</td>
+  <td>One at a time, with a database lock.</td>
+</tr>
+<tr>
+  <td>Medium</td>
+  <td>A very long email address kept the server busy for seconds, without signing in.</td>
+  <td>The length is checked before the pattern.</td>
+</tr>
+<tr>
+  <td>Medium</td>
+  <td>Request bodies without a <code>Content-Length</code> were read whole before the 1 MB limit; uploads were read before checking whether the visitor may upload.</td>
+  <td>Reading stops at the limit, and refused uploads are not read.</td>
+</tr>
+<tr>
+  <td>Medium</td>
+  <td>Password checks waited in a queue without end.</td>
+  <td>More than 100 waiting get <code>429</code>.</td>
+</tr>
+<tr>
+  <td>Medium</td>
+  <td>A leaked API key could change the password or email address of its own user, and so become the whole account.</td>
+  <td>Refused with <code>403</code>.</td>
+</tr>
+<tr>
+  <td>Low</td>
+  <td>The in-memory rate limiter became slower with every hit on one key.</td>
+  <td>Constant cost.</td>
+</tr>
+<tr>
+  <td>Low</td>
+  <td>A password reset link used twice at the same moment worked twice.</td>
+  <td>It works once.</td>
+</tr>
+<tr>
+  <td>Low</td>
+  <td>Links such as <code>/\evil.example</code> passed as paths on this site; browsers read them as another site.</td>
+  <td>Refused.</td>
+</tr>
+<tr>
+  <td>Low</td>
+  <td>Forgot-password wrote to the database before answering, only for accounts that exist.</td>
+  <td>Written in the background.</td>
+</tr>
+<tr>
+  <td>Low</td>
+  <td>Huge filters, page numbers, deeply nested JSON and NUL characters gave a <code>500</code>.</td>
+  <td><code>400</code>, with <a href="rest-api.html#limits-of-a-request">limits</a>.</td>
+</tr>
+<tr>
+  <td>Low</td>
+  <td>Every made-up API key added a row to the audit log.</td>
+  <td>At most 10 a minute per address.</td>
+</tr>
+<tr>
+  <td>Low</td>
+  <td>Admin pages could be kept by the browser after signing out, and the example site's sign-in pages could be framed by other sites.</td>
+  <td><code>no-store</code>, and stricter headers on both.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Added after the review:</strong> changing your own password or email address needs the current password, so a
+stolen session is not enough to take over the account.</p>
+<p><strong>Held up:</strong> path traversal, request smuggling, spoofed <code>X-Forwarded-For</code> and <code>Host</code>, cross-site writes, forged payment
+webhooks, SQL injection, reading hidden fields by filter or sort, reading drafts, versions, trash and other people's
+data, open redirects, backup archives with hostile file names, and oversized images.</p>
+<p><strong>Known limits</strong></p>
+<ul>
+<li>API keys keep working after a password change. After a break-in, revoke them as well.</li>
+<li>Not tested: a real S3 bucket, a real payment gateway, or a proxy in front of the site.</li>
+</ul>
+<h2 id="review-of-21-december-2026">Review of 21 December 2026</h2>
+<p><strong>Date:</strong> 2026-12-21
+<strong>Scope:</strong> <code>packages/gluon-cms</code>, <code>packages/drizzle</code>, <code>packages/db-sqlite</code>, <code>packages/db-postgres</code>, and the <code>apps/example</code> configuration.
+<strong>Method:</strong> full static review of the auth, HTTP, query, access-control, upload and rich-text code paths, plus a live attack-simulation suite (<code>packages/gluon-cms/test/security-sim.test.js</code>) that fires attacker-shaped HTTP requests through the real <code>cms.rest()</code> handler on both SQLite and Postgres (pglite).</p>
+<h2 id="verdict">Verdict</h2>
+<p><strong>No high or critical vulnerabilities found.</strong> The framework is secure-by-default and defends in depth. All 22 simulated attacks were blocked on both database engines. The only issues are one dev-only dependency advisory and a few low/informational hardening notes.</p>
+<hr />
+<h2 id="attack-simulation--results-2222-blocked-sqlite--postgres">Attack simulation — results (22/22 blocked, SQLite + Postgres)</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>#</th>
+  <th>Attack</th>
+  <th>Payload / vector</th>
+  <th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>1</td>
+  <td>Privilege escalation</td>
+  <td>editor self-updates own user with <code>roles:['admin']</code></td>
+  <td><strong>Blocked</strong> — <code>roles</code> field <code>access.update:isAdmin</code>; denied field keeps original value</td>
+</tr>
+<tr>
+  <td>2</td>
+  <td>Privilege escalation</td>
+  <td>editor creates an admin user</td>
+  <td><strong>Blocked</strong> — collection <code>create:isAdmin</code> (403)</td>
+</tr>
+<tr>
+  <td>3</td>
+  <td>First-user takeover</td>
+  <td><code>POST /users/first-register</code> after a user exists</td>
+  <td><strong>Blocked</strong> — refused (403), guarded inside a transaction</td>
+</tr>
+<tr>
+  <td>4</td>
+  <td>Mass assignment</td>
+  <td>set <code>id</code>/<code>createdAt</code> via create</td>
+  <td><strong>Blocked</strong> — input filtered to configured, non-system fields</td>
+</tr>
+<tr>
+  <td>5</td>
+  <td>IDOR</td>
+  <td>anonymous reads a draft product</td>
+  <td><strong>Blocked</strong> — access constraint AND-ed into the <code>where</code>; reported as 404</td>
+</tr>
+<tr>
+  <td>6</td>
+  <td>Field read leak</td>
+  <td>non-admin reads <code>salary</code> (<code>access.read:isAdmin</code>)</td>
+  <td><strong>Blocked</strong> — field omitted from the response</td>
+</tr>
+<tr>
+  <td>7</td>
+  <td>Field read leak</td>
+  <td><code>where[salary][…]</code> as non-admin</td>
+  <td><strong>Blocked</strong> — QueryError, cannot query a field you can't read</td>
+</tr>
+<tr>
+  <td>8</td>
+  <td>SQL injection</td>
+  <td><code>id</code>, <code>where</code>, <code>sort</code> with <code>' OR 1=1 --</code>, <code>DROP TABLE</code></td>
+  <td><strong>Blocked</strong> — values bound as parameters; unknown sort rejected; DB intact</td>
+</tr>
+<tr>
+  <td>9</td>
+  <td>Prototype pollution</td>
+  <td><code>where[__proto__][…]</code>, JSON body <code>__proto__</code></td>
+  <td><strong>Blocked</strong> — forbidden keys rejected; <code>Object.prototype</code> untouched</td>
+</tr>
+<tr>
+  <td>10</td>
+  <td>CSRF</td>
+  <td>cross-origin cookie write (<code>Origin: evil</code>, <code>Sec-Fetch-Site: cross-site</code>)</td>
+  <td><strong>Blocked</strong> — 403</td>
+</tr>
+<tr>
+  <td>11</td>
+  <td>Auth bypass</td>
+  <td>unauthenticated write to logged-in-only op</td>
+  <td><strong>Blocked</strong> — 401/403</td>
+</tr>
+<tr>
+  <td>12</td>
+  <td>Auth bypass</td>
+  <td>forged/garbage session cookie</td>
+  <td><strong>Blocked</strong> — treated as anonymous</td>
+</tr>
+<tr>
+  <td>13</td>
+  <td>Auth bypass</td>
+  <td>tampered <code>Authorization: … API-Key gk_fake</code></td>
+  <td><strong>Blocked</strong> — 401</td>
+</tr>
+<tr>
+  <td>14</td>
+  <td>Path traversal</td>
+  <td><code>..%2f..%2fetc%2fpasswd</code>, null byte, backslash on <code>/file/</code></td>
+  <td><strong>Blocked</strong> — never serves a file (404)</td>
+</tr>
+<tr>
+  <td>15</td>
+  <td>Malicious upload</td>
+  <td>SVG with <code>&lt;script&gt;</code></td>
+  <td><strong>Blocked</strong> — SVG excluded from default mime allowlist</td>
+</tr>
+<tr>
+  <td>16</td>
+  <td>Polyglot upload</td>
+  <td>HTML bytes with <code>Content-Type: image/png</code></td>
+  <td><strong>Blocked</strong> — content sniffed by magic bytes, rejected</td>
+</tr>
+<tr>
+  <td>17</td>
+  <td>Stored XSS</td>
+  <td><code>&lt;script&gt;</code>, <code>&lt;img onerror&gt;</code>, <code>javascript:</code> link in rich text</td>
+  <td><strong>Blocked</strong> — text escaped, only allow-listed tags emitted, unsafe hrefs dropped</td>
+</tr>
+<tr>
+  <td>18</td>
+  <td>Resource exhaustion</td>
+  <td>JSON body &gt; 1 MB</td>
+  <td><strong>Blocked</strong> — 413</td>
+</tr>
+<tr>
+  <td>19</td>
+  <td>Brute force</td>
+  <td>repeated logins from one IP</td>
+  <td><strong>Blocked</strong> — 429 rate limit (plus per-account lockout)</td>
+</tr>
+<tr>
+  <td>20</td>
+  <td>User enumeration</td>
+  <td>unknown vs known email login</td>
+  <td><strong>Blocked</strong> — identical message and timing (dummy verify)</td>
+</tr>
+<tr>
+  <td>21</td>
+  <td>Reset abuse</td>
+  <td>short/invalid reset token; forgot-password probing</td>
+  <td><strong>Blocked</strong> — token validated; identical response regardless of account</td>
+</tr>
+<tr>
+  <td>22</td>
+  <td>API-key scope</td>
+  <td>manage API keys using an API key</td>
+  <td><strong>Blocked</strong> — key management is cookie-session only (401)</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="why-the-defenses-hold-highlights">Why the defenses hold (highlights)</h2>
+<ul>
+<li><strong>Passwords:</strong> scrypt at OWASP parameters, constant-time comparison, re-hash on login, <code>dummyVerify</code> to equalize timing for unknown accounts. Session tokens and API keys stored as HMAC-SHA256 (keyed with <code>config.secret</code>), so a DB copy alone can't be used to guess them.</li>
+<li><strong>Secure defaults:</strong> every collection/global access op defaults to <strong>logged-in-only</strong> (never public); <code>secret</code> is <strong>required ≥32 chars in production</strong>; CORS defaults to <code>[]</code> (exact origins only, never <code>*</code>, and cookies are never shared cross-origin).</li>
+<li><strong>SQL:</strong> the normalized <code>where</code>/<code>sort</code> tree compiles through Drizzle's <code>sql</code> template — all values are bound parameters, column/table identifiers come from the trusted model, sort direction is normalized to <code>asc</code>/<code>desc</code>, and user-influenced JSON-path segments are field-name-constrained and passed as bound params in both dialects. Raw <code>sql.raw</code>/<code>ident</code>/<code>literal</code> are used only for internal DDL/codegen with config-derived identifiers.</li>
+<li><strong>Access control:</strong> collection access constraints are AND-ed into every read/update/delete <code>where</code>, so IDOR is structurally prevented; field-level <code>access</code> governs both reads (omitted) and writes (reverted), closing mass-assignment and the self-escalation footgun.</li>
+<li><strong>Uploads:</strong> filename regex + <code>..</code> check + storage-key regex + <code>resolve().startsWith(root+sep)</code> (triple path-traversal defense); type decided by magic-byte sniffing, not the client; <code>limitInputPixels</code> guards decompression bombs; EXIF/GPS stripped; SVGs (if ever enabled) served with <code>sandbox</code> CSP + <code>nosniff</code>.</li>
+<li><strong>Rich text:</strong> hand-written renderer with a fixed tag allowlist, every text node HTML-escaped, link hrefs vetted by <code>isSafeHref</code> (scheme allowlist, control-char + protocol-relative rejection), and <code>cleanRichText</code> strips unknown nodes/attrs on write. No <code>{@html}</code> of raw user content anywhere.</li>
+<li><strong>Cookies/headers:</strong> session cookie is <code>HttpOnly; SameSite=Lax; Secure</code> with the <code>__Host-</code> prefix on HTTPS; admin responses carry <code>X-Frame-Options: DENY</code> + CSP <code>frame-ancestors 'none'</code>; REST responses are <code>nosniff</code>, <code>private, no-store</code> when user-specific, and never credentialed cross-origin.</li>
+</ul>
+<hr />
+<h2 id="findings">Findings</h2>
+<h3 id="moderate--1-dependency-dev-only">MODERATE — 1 (dependency, dev-only)</h3>
+<ul>
+<li><strong>esbuild ≤ 0.24.2 dev-server SSRF (GHSA-67mh-4wv8-2f99)</strong>, reached transitively via <code>db-postgres → drizzle-kit → @esbuild-kit/esm-loader → … → esbuild</code>. <code>drizzle-kit</code> is a dev/CLI tool (migration generation); the vulnerable esbuild dev server is not part of the shipped runtime. <strong>Fix:</strong> bump <code>drizzle-kit</code>, or add a pnpm override pinning <code>esbuild &gt;= 0.25.0</code>. <strong>Status: resolved.</strong> drizzle-kit 0.31.11 is the latest stable release and still depends on <code>@esbuild-kit/*</code>, so <code>pnpm-workspace.yaml</code> overrides only <code>@esbuild-kit/core-utils&gt;esbuild</code> to 0.25.12 (the version drizzle-kit itself uses); <code>pnpm audit</code> reports no known vulnerabilities. Projects installing the adapters from npm get drizzle-kit's own dependency tree until upstream drops <code>@esbuild-kit</code> (see <a href="dependencies.html">dependencies.md</a>).</li>
+</ul>
+<h3 id="low--informational">LOW / INFORMATIONAL</h3>
+<ul>
+<li><strong>ReDoS surface in SVG detection</strong> (<code>uploads/sniff.js</code> <code>looksLikeSvg</code>): the nested-quantifier comment-stripping regexes run on crafted input, but only on the first 4096 bytes and only on the authenticated upload path. Consider simplifying to a non-backtracking scan. <em>(Low.)</em></li>
+<li><del><strong>Rate limiting degrades open when the client IP is unknown</strong> (<code>auth/rate-limit.js</code>: <code>!clientAddress → {ok:true}</code>), and the default store is in-memory with LRU eviction (per-process; an attacker spraying many IPs can evict counters). Behind a proxy, ensure the adapter derives a trustworthy client IP (don't trust raw <code>X-Forwarded-For</code>), and use a shared <code>rateLimit.store</code> for multi-instance deployments. Per-account lockout still applies.</del> <strong>Resolved.</strong> Requests without a usable address are now counted in a shared bucket (<code>rateLimit.unknownAddress: 'shared'</code>, or <code>'block'</code>) with a one-time warning. <code>trustedProxies</code> (addresses, CIDR ranges or a hop count; <code>http/client-address.js</code>) derives the client IP by walking <code>X-Forwarded-For</code> from the socket address through trusted hops only. <code>rateLimit.store: 'database'</code> shares atomic fixed-window counters across servers via <code>_gluon_rate_limits</code>, and Gluon warns in production on Postgres while the per-process memory store is used. Each attempt is also counted per /24 or /64 network and per (hashed) account, and the memory store evicts expired and single-hit keys before hot ones, so address spraying neither resets nor evicts the limit. Covered by <code>test/rate-limit.test.js</code>.</li>
+<li><strong>Defense-in-depth:</strong> in <code>richtext/render.js</code> <code>defaultUpload</code>, the <code>&lt;img width/height&gt;</code> values are interpolated without <code>escapeHTML</code>. They are server-set integers from the media document (not user-writable), so not currently exploitable, but escaping them would make the invariant explicit. <em>(Informational.)</em></li>
+</ul>
+<hr />
+<h2 id="recommendation">Recommendation</h2>
+<p>Ship as-is from a security standpoint. Address the esbuild advisory as routine hygiene. The deployment guidance (trustworthy client IP, shared rate-limit store) is now in the deployment docs and backed by <code>trustedProxies</code> and <code>rateLimit.store: 'database'</code>. The attack-simulation suite is worth keeping as a regression guard.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../security-review.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html" aria-current="page">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

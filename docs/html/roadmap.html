@@ -1,0 +1,221 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roadmap | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="roadmap">Roadmap</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#still-to-check">Still to check</a></li><li><a href="#planned">Planned</a></li><li><a href="#proposed">Proposed</a></li><li><a href="#not-planned">Not planned</a></li><li><a href="#recently-added">Recently added</a></li><li><a href="#keeping-this-page-current">Keeping this page current</a></li></ul></details></nav>
+<p>What may come next for Gluon CMS. Nothing on this page is built yet, unless it says so, and there are no
+dates. For what works today, start with the <a href="index.html">project handbook</a>.</p>
+<ul>
+<li><strong>Planned</strong> means the design or the reference already names it as coming later.</li>
+<li><strong>Proposed</strong> means it would fill a known gap, but nobody has decided to build it.</li>
+</ul>
+<h2 id="still-to-check">Still to check</h2>
+<p>Gluon is an early release <a href="https://www.npmjs.com/org/gluon-cms">on npm</a>, and no real site has run on it in
+production. These checks are still to do:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>To do</th>
+  <th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Set up CI</td>
+  <td>There is none. Tests run by hand; Bun, Postgres 16 and 17, and S3 storage against MinIO need a regular run too.</td>
+</tr>
+<tr>
+  <td>Widen the admin panel's browser tests</td>
+  <td>They cover the main editing tasks, in Chrome at desktop size. See <a href="admin.html#what-it-is-tested-with">Admin panel</a>.</td>
+</tr>
+<tr>
+  <td>Try S3 storage with a real bucket</td>
+  <td>So far it has only been tested against a fake server. See <a href="media.html#s3-compatible-storage">Media</a>.</td>
+</tr>
+<tr>
+  <td>Try payments with a real gateway</td>
+  <td>The Stripe adapter has only been tried against a stand-in, not Stripe itself. See <a href="payments.html">Payments</a>.</td>
+</tr>
+<tr>
+  <td>Test behind a real proxy</td>
+  <td>Client addresses and rate limits depend on it. See <a href="deployment.html">Deployment</a>.</td>
+</tr>
+<tr>
+  <td>Test with screen readers</td>
+  <td>The automated checks cover the example's public pages only, and cannot replace this.</td>
+</tr>
+<tr>
+  <td>Have a native speaker review the Arabic interface</td>
+  <td>The design asks for it before the first real site goes live.</td>
+</tr>
+<tr>
+  <td>Get an independent security test</td>
+  <td>The <a href="security-review.html">security review</a> was done inside the project.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="planned">Planned</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Feature</th>
+  <th>What it adds</th>
+  <th>Today</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Plugins</td>
+  <td>Packages that add collections, fields and admin components. The <code>plugins</code> option is already reserved.</td>
+  <td>Using <code>plugins</code> is an error. Share plain JavaScript functions that return config instead.</td>
+</tr>
+<tr>
+  <td>Tables in rich text</td>
+  <td>A table feature for the editor. Stored content would not change.</td>
+  <td>Not available.</td>
+</tr>
+<tr>
+  <td>Video and maps in rich text</td>
+  <td>Embedded media as an editor feature.</td>
+  <td>Not available in rich text.</td>
+</tr>
+<tr>
+  <td>Custom language detection</td>
+  <td>A <code>resolveLocale</code> function, for example to choose the language by domain.</td>
+  <td>The language comes from the <a href="localization.html">URL prefix</a> only.</td>
+</tr>
+<tr>
+  <td>Field-level hooks</td>
+  <td>Hooks on one field, reusable between collections.</td>
+  <td>Use <a href="config.html#hooks">collection and global hooks</a>.</td>
+</tr>
+<tr>
+  <td>Recent changes on the dashboard</td>
+  <td>The latest edits, taken from the version history.</td>
+  <td>The dashboard shows a card for each collection and global.</td>
+</tr>
+<tr>
+  <td>Custom validation while typing</td>
+  <td>Runs a field's own <code>validate</code> function before saving.</td>
+  <td>Built-in rules run in the browser; custom ones run on save.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="proposed">Proposed</h2>
+<h3 id="for-editors">For editors</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Feature</th>
+  <th>What it would add</th>
+  <th>Today</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Bulk actions</td>
+  <td>Publish, delete or restore several entries at once, and empty the trash.</td>
+  <td>One entry at a time; files can be <a href="admin.html#media-folders">moved together</a>.</td>
+</tr>
+<tr>
+  <td>Review and approval</td>
+  <td>A step between writing and publishing, with a reviewer.</td>
+  <td>Anyone who may edit an entry may also <a href="drafts.html#access">publish it</a>.</td>
+</tr>
+<tr>
+  <td>Managed redirects</td>
+  <td>Editors add redirects, and changing a slug can create one.</td>
+  <td>Developers write redirects in the site's code.</td>
+</tr>
+<tr>
+  <td>Messages about failed schedules</td>
+  <td>An email when a planned publish fails.</td>
+  <td>Failures appear in the panel, the server log and the audit log.</td>
+</tr>
+<tr>
+  <td>Who else is editing</td>
+  <td>Shows that someone has the same entry open.</td>
+  <td>You are told <a href="admin.html#when-two-people-edit-the-same-entry">when you save</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="for-developers-and-operators">For developers and operators</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Feature</th>
+  <th>What it would add</th>
+  <th>Today</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Update by <code>where</code></td>
+  <td>Change many documents in one Local API call.</td>
+  <td>Find them, then update each one.</td>
+</tr>
+<tr>
+  <td>Rate limits for public search</td>
+  <td>A built-in limit for each address.</td>
+  <td>Set it in your proxy, or in your site as the example does.</td>
+</tr>
+<tr>
+  <td>Conflict checks beyond saving</td>
+  <td>The same protection for delete, unpublish and restoring a version.</td>
+  <td>Only saves are checked.</td>
+</tr>
+<tr>
+  <td>Revoke API keys on a password change</td>
+  <td>Ends every way into an account at once.</td>
+  <td>Keys keep working; revoke them by hand.</td>
+</tr>
+<tr>
+  <td>Phrases and excluded words in search</td>
+  <td>More exact searches.</td>
+  <td>Every word must match. See the <a href="search.html#limits">search limits</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="not-planned">Not planned</h2>
+<ul>
+<li><strong>Search over millions of documents, or typo correction.</strong> Send your content to a search service from
+<a href="config.html#hooks">hooks</a>.</li>
+<li><strong>Subscriptions, saved cards and carts.</strong> <a href="payments.html#limits">Payments</a> covers one-time payments only.</li>
+</ul>
+<h2 id="recently-added">Recently added</h2>
+<p>These used to be gaps: <a href="getting-started.html#a-new-site">a command that makes a new site</a>, <a href="admin.html#when-two-people-edit-the-same-entry">edit conflict protection</a>,
+<a href="config.html#trash">trash and restore</a>, <a href="drafts.html#scheduled-publishing">scheduled publishing</a>,
+<a href="media.html#s3-compatible-storage">S3-compatible storage</a>, <a href="media.html#folders">media folders</a>, <a href="search.html">search, including Arabic</a>, and
+<a href="auth.html#passwords">asking for the current password</a> when you change your own password or email address.</p>
+<h2 id="keeping-this-page-current">Keeping this page current</h2>
+<p>When a feature is built, move it to &quot;Recently added&quot; with a link to its documentation, and correct the
+sentence in the reference that called it missing.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../roadmap.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html" aria-current="page">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

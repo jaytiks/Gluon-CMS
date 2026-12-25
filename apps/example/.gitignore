@@ -1,0 +1,7 @@
+.data/
+.env
+build/
+.svelte-kit/
+test-results/
+playwright-report/
+e2e/.auth/

@@ -1,0 +1,414 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="search">Search</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#turn-it-on">Turn it on</a></li><li><a href="#search-from-code">Search from code</a></li><li><a href="#a-search-page">A search page</a></li><li><a href="#in-a-where">In a where</a></li><li><a href="#rest">REST</a></li><li><a href="#in-the-admin-panel">In the admin panel</a></li><li><a href="#how-words-match">How words match</a></li><li><a href="#order-of-results">Order of results</a></li><li><a href="#what-is-never-indexed">What is never indexed</a></li><li><a href="#access">Access</a></li><li><a href="#a-public-endpoint">A public endpoint</a></li><li><a href="#your-own-matching">Your own matching</a></li><li><a href="#limits">Limits</a></li></ul></details></nav>
+<p>Visitors and editors can find documents by the words in them, best match first, in every language of
+the site. Arabic works with the spellings people really type. The index is a table in your own
+database: there is no search service to run.</p>
+<p>It searches <strong>collections</strong>, not globals. There is no typo tolerance, and it is made for tens of
+thousands of documents, not millions (see <a href="#limits">Limits</a>).</p>
+<h2 id="turn-it-on">Turn it on</h2>
+<p>Add <code>search</code> to each collection to search:</p>
+<pre><code class="language-js">collections: [
+  { slug: 'pages', search: true, fields: [/* … */] },
+  { slug: 'media', upload: true, search: { fields: ['credit', 'filename'] }, fields: [/* … */] }
+]
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th><code>search</code></th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>false</code> (default)</td>
+  <td>Not searched. No table is added.</td>
+</tr>
+<tr>
+  <td><code>true</code></td>
+  <td>The title and every field with text.</td>
+</tr>
+<tr>
+  <td><code>{ fields: [...] }</code></td>
+  <td>The title and the fields you name.</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>The title</strong> is the <a href="admin.html#collection-options"><code>admin.useAsTitle</code></a> field, when it may be
+indexed and is a <code>text</code>, <code>textarea</code>, <code>email</code> or single <code>select</code> field. It counts for more than other
+text, and you need not name it in <code>fields</code>.</li>
+<li><strong>By default</strong> the other fields are every top-level field that is, or contains, a <code>text</code>,
+<code>textarea</code> or <code>richText</code> field, except fields made with <code>slugField()</code>: a slug repeats the title.
+Upload collections also get <code>filename</code>.</li>
+<li><strong>In <code>fields</code></strong> a dot reaches into a group (<code>seo.description</code>), not into arrays or blocks.</li>
+<li><strong><code>email</code> and <code>select</code> fields</strong> are indexed only when you name them themselves. Naming the group,
+array or blocks field around them is not enough. A <code>select</code> is indexed by its option labels in each
+language.</li>
+<li>Groups, arrays and blocks are read all the way down.</li>
+<li>A value that is only a web address, a path or an <code>#anchor</code> is left out.</li>
+<li>At most 100,000 characters of a document are indexed in each language, the title not counted.</li>
+</ul>
+<p>The config is refused for a path that does not exist, a field type without text, a hidden or
+read-restricted field, an empty list, or <code>search: true</code> on a collection without any text. When any
+collection has <code>search</code>, no collection or global may have the slug <code>search</code>: the REST API uses that
+address.</p>
+<h3 id="migration-and-existing-content">Migration and existing content</h3>
+<p>The first collection with <code>search</code> adds one table, <code>_gluon_search</code>, so production needs a migration:</p>
+<pre><code class="language-bash">pnpm exec gluon migrate:create add_search
+pnpm exec gluon migrate
+</code></pre>
+<p>In development, <code>push</code> adds it for you.</p>
+<p>The documents you already have are indexed when the app next starts, in the background, with a line in
+the log for each collection. The same happens after you change what goes into the index: the searched
+fields, <code>useAsTitle</code>, the labels of an indexed <code>select</code>, the languages or their fallback, or turning
+drafts on or off. Until it has finished, a search can miss documents or still match what you took out.
+An interrupted run starts again at the next start. You can also do it yourself:</p>
+<pre><code class="language-bash">pnpm exec gluon search:reindex            # every searchable collection
+pnpm exec gluon search:reindex pages      # only these
+</code></pre>
+<pre><code class="language-js">const { collections } = await cms.reindexSearch({ collections: ['pages'] }); // { pages: 214 }
+</code></pre>
+<p>After that the index follows every change by itself. It is written in the same transaction as the
+save, so a search never lags behind.</p>
+<p><strong>Run <code>search:reindex</code> yourself</strong> when content changed without going through Gluon: raw SQL, an import
+straight into the database, or <code>cms.adapter.updateIf</code>.</p>
+<h2 id="search-from-code">Search from code</h2>
+<pre><code class="language-js">const result = await cms.search({ query: 'mineral water', collections: ['pages', 'posts'], user });
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Argument</th>
+  <th>Default</th>
+  <th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>query</code></td>
+  <td><strong>required</strong></td>
+  <td>A string: what the person typed. Only the first 200 characters and 8 different words are used.</td>
+</tr>
+<tr>
+  <td><code>collections</code></td>
+  <td>every searchable one the user may read</td>
+  <td>Slugs to search.</td>
+</tr>
+<tr>
+  <td><code>locale</code>, <code>fallbackLocale</code></td>
+  <td>the default locale</td>
+  <td>The language searched and read.</td>
+</tr>
+<tr>
+  <td><code>draft</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code>: the latest drafts where the user may read them, what is published elsewhere.</td>
+</tr>
+<tr>
+  <td><code>limit</code></td>
+  <td><code>10</code></td>
+  <td>1 to 100.</td>
+</tr>
+<tr>
+  <td><code>page</code></td>
+  <td><code>1</code></td>
+  <td></td>
+</tr>
+<tr>
+  <td><code>depth</code></td>
+  <td><code>0</code></td>
+  <td>Relationship depth of <code>doc</code>.</td>
+</tr>
+<tr>
+  <td><code>user</code>, <code>req</code>, <code>overrideAccess</code></td>
+  <td></td>
+  <td>As in every <a href="local-api.html#options-shared-by-every-call">Local API</a> call.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>locals.cms.search</code> acts as the visitor, in the language of the URL.</p>
+<p>The result is one ranked list over all the collections:</p>
+<pre><code class="language-js">{
+  docs: [
+    {
+      collection: 'pages',
+      id: '…',
+      title: 'Mineral water',                        // the useAsTitle value, else the id
+      titleParts: [{ text: 'Mineral', hit: true }, { text: ' ', hit: false }, { text: 'water', hit: true }],
+      excerpt: [{ text: '… from the ', hit: false }, { text: 'water', hit: true }, { text: ' of the hills …', hit: false }],
+      score: 37,
+      doc: { /* the document, as this user reads it */ }
+    }
+  ],
+  totalDocs: 1, limit: 10, page: 1, totalPages: 1, hasPrevPage: false, hasNextPage: false, prevPage: null, nextPage: null
+}
+</code></pre>
+<p><code>titleParts</code> and <code>excerpt</code> are pieces of plain text; <code>hit</code> marks the pieces that matched. Render them
+as text inside your own elements, never as HTML. <code>excerpt</code> is the part of the text around the first
+match (the beginning of the text when only the title matched), and is empty for a document without
+text.</p>
+<ul>
+<li>A query with no letters or digits returns an empty page. A <code>limit</code>, <code>page</code> or <code>locale: 'all'</code> that
+is not allowed is a <code>GluonError</code> with status 400.</li>
+<li>A collection you name that is unknown or not searchable is a <code>GluonError</code> with status 400. One the
+user may not read is <code>Forbidden</code>, as with <code>find</code>.</li>
+<li>Auth collections and collections with <code>admin.hidden</code> are searched only when you name them.</li>
+</ul>
+<p><code>score</code> orders results within one search. Do not compare scores between searches or store them.</p>
+<h2 id="a-search-page">A search page</h2>
+<p>This page searches <code>pages</code> in the language of the URL, with a form that works without JavaScript.</p>
+<pre><code class="language-js">// src/routes/(site)/search/+page.server.js
+export const prerender = false; // the answer depends on the query
+
+export async function load({ url, locals }) {
+  const q = (url.searchParams.get('q') ?? '').slice(0, 200);
+  const asked = Math.trunc(Number(url.searchParams.get('page')));
+  const page = asked &gt;= 1 &amp;&amp; asked &lt;= 1000 ? asked : 1;
+  if (!q.trim()) return { q, result: null };
+
+  // As the visitor: only what is published and what they may read.
+  const found = await locals.cms.search({ query: q, collections: ['pages'], page });
+  return {
+    q,
+    // Send the browser only what the page shows, not the documents.
+    result: {
+      docs: found.docs.map(({ id, doc, titleParts, excerpt }) =&gt; ({ id, slug: doc.slug, titleParts, excerpt })),
+      totalDocs: found.totalDocs,
+      page: found.page,
+      totalPages: found.totalPages,
+      prevPage: found.prevPage,
+      nextPage: found.nextPage
+    }
+  };
+}
+</code></pre>
+<pre><code class="language-svelte">&lt;!-- src/routes/(site)/search/+page.svelte --&gt;
+&lt;script&gt;
+  let { data } = $props();
+  const pageHref = (page) =&gt; `?${new URLSearchParams({ q: data.q, page: String(page) })}`;
+&lt;/script&gt;
+
+&lt;svelte:head&gt;&lt;title&gt;Search&lt;/title&gt;&lt;/svelte:head&gt;
+
+{#snippet pieces(parts)}
+  {#each parts as part, i (i)}{#if part.hit}&lt;mark&gt;{part.text}&lt;/mark&gt;{:else}{part.text}{/if}{/each}
+{/snippet}
+
+&lt;h1&gt;Search&lt;/h1&gt;
+
+&lt;form method=&quot;get&quot; role=&quot;search&quot;&gt;
+  &lt;label for=&quot;q&quot;&gt;Search pages&lt;/label&gt;
+  &lt;input id=&quot;q&quot; name=&quot;q&quot; type=&quot;search&quot; value={data.q} maxlength=&quot;200&quot; dir=&quot;auto&quot; /&gt;
+  &lt;button type=&quot;submit&quot;&gt;Search&lt;/button&gt;
+&lt;/form&gt;
+
+&lt;p role=&quot;status&quot;&gt;
+  {#if data.result}{data.result.totalDocs} {data.result.totalDocs === 1 ? 'page' : 'pages'} found{/if}
+&lt;/p&gt;
+
+{#if data.result?.docs.length}
+  &lt;ol&gt;
+    {#each data.result.docs as hit (hit.id)}
+      &lt;li&gt;
+        &lt;h2 dir=&quot;auto&quot;&gt;&lt;a href=&quot;/pages/{hit.slug}&quot;&gt;{@render pieces(hit.titleParts)}&lt;/a&gt;&lt;/h2&gt;
+        {#if hit.excerpt.length}&lt;p dir=&quot;auto&quot;&gt;{@render pieces(hit.excerpt)}&lt;/p&gt;{/if}
+      &lt;/li&gt;
+    {/each}
+  &lt;/ol&gt;
+{/if}
+
+{#if data.result &amp;&amp; data.result.totalPages &gt; 1}
+  &lt;nav aria-label=&quot;Result pages&quot;&gt;
+    {#if data.result.prevPage}&lt;a href={pageHref(data.result.prevPage)}&gt;Previous&lt;/a&gt;{/if}
+    &lt;span&gt;Page {data.result.page} of {data.result.totalPages}&lt;/span&gt;
+    {#if data.result.nextPage}&lt;a href={pageHref(data.result.nextPage)}&gt;Next&lt;/a&gt;{/if}
+  &lt;/nav&gt;
+{/if}
+</code></pre>
+<p>For two languages, put the page under <code>[[lang=lang]]/</code> and translate the text and the links: see
+<a href="localization.html">localization.md</a> and <code>apps/example</code> in the repository.</p>
+<h2 id="in-a-where">In a <code>where</code></h2>
+<p>To narrow an ordinary list by words, use <code>_search</code>:</p>
+<pre><code class="language-js">await cms.find({
+  collection: 'posts',
+  where: { _search: { like: 'mineral water' }, featured: { equals: true } },
+  sort: '-publishedAt'
+});
+</code></pre>
+<ul>
+<li>It matches words as <code>cms.search</code> does, but <strong>does not rank</strong>: the order is your <code>sort</code>.</li>
+<li>It works in <code>find</code>, <code>count</code>, the REST API and access constraints, and combines with <code>and</code> and <code>or</code>.</li>
+<li>It searches the version and language being read.</li>
+<li>It looks only at the queried collection itself. It does not work through a relationship: a path
+into a collection whose <code>read</code> constraint uses <code>_search</code> is refused.</li>
+<li>A value without letters or digits matches nothing. On a collection without <code>search</code> it is a
+<code>QueryError</code>.</li>
+</ul>
+<h2 id="rest">REST</h2>
+<pre><code>GET /api/search?q=mineral+water&amp;collections=pages,posts&amp;locale=ar&amp;limit=10&amp;page=1
+</code></pre>
+<p><code>q</code>, <code>collections</code> (comma-separated), <code>locale</code>, <code>fallback-locale</code>, <code>limit</code>, <code>page</code>, <code>depth</code> and <code>draft</code>
+work as above.
+The answer is the same object as <code>cms.search</code> returns, with each result's whole <code>doc</code> as the caller
+may read it. The endpoint exists only when a collection has <code>search</code>. See
+<a href="rest-api.html#search">rest-api.md</a>.</p>
+<h2 id="in-the-admin-panel">In the admin panel</h2>
+<p>Every page has a search box in the header (&lt;kbd&gt;/&lt;/kbd&gt; moves to it) and there is a results page.
+List, trash and picker search boxes use the index too. See <a href="admin.html#search">admin.md</a>.</p>
+<h2 id="how-words-match">How words match</h2>
+<p>Every word of the query must be in the document, in the title or the text. Words need not be next to
+each other or in order.</p>
+<ul>
+<li>A word matches the <strong>beginning</strong> of a word: <code>min</code> finds <em>mineral</em>.</li>
+<li>An <strong>Arabic</strong> word of 3 letters or more also matches <strong>inside</strong> a word, because &quot;and&quot;, &quot;the&quot;, &quot;for&quot;
+and similar are written joined to it. The same is true for scripts written without spaces (Chinese
+and Japanese, Thai, Lao, Khmer, Myanmar).</li>
+<li>Capitals, accents and punctuation are ignored. So are <code>ß</code> and <code>ss</code>, <code>æ</code> and <code>ae</code>, <code>ø</code> and <code>o</code>, and
+similar pairs.</li>
+</ul>
+<p>Arabic is compared after removing what people often leave out or type differently:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Typed</th>
+  <th>Also finds</th>
+  <th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>اهمية</code></td>
+  <td><code>أهمية</code></td>
+  <td>hamza forms are ignored</td>
+</tr>
+<tr>
+  <td><code>مياه</code></td>
+  <td><code>مِيَاه</code></td>
+  <td>vowel signs are ignored</td>
+</tr>
+<tr>
+  <td><code>جميل</code></td>
+  <td><code>جمـــيل</code></td>
+  <td>tatweel (the stretching line) is ignored</td>
+</tr>
+<tr>
+  <td><code>المعدنيه</code></td>
+  <td><code>المعدنية</code></td>
+  <td>ة and ه are the same</td>
+</tr>
+<tr>
+  <td><code>مستشفي</code></td>
+  <td><code>مستشفى</code></td>
+  <td>ى and ي are the same</td>
+</tr>
+<tr>
+  <td><code>کتاب</code> (Persian keyboard)</td>
+  <td><code>كتاب</code></td>
+  <td>Persian ک and ی are Arabic ك and ي</td>
+</tr>
+<tr>
+  <td><code>٢٠٢٧</code></td>
+  <td><code>2027</code></td>
+  <td>Arabic and Persian digits are ordinary digits</td>
+</tr>
+<tr>
+  <td><code>مياه</code></td>
+  <td><code>المياه</code>, <code>والمياه</code></td>
+  <td>a word matches inside a word</td>
+</tr>
+<tr>
+  <td><code>المياه</code></td>
+  <td><code>مياه</code></td>
+  <td>a leading &quot;the&quot;, &quot;and the&quot;, &quot;for the&quot; and similar is dropped from the query</td>
+</tr>
+</tbody>
+</table></div>
+<p>This also works the other way round: the text is compared in the same way as the query.</p>
+<p>With <code>localization.fallback</code> on, a document without a translation holds the default language's text in
+that language's index too, so a search there finds it by those words.</p>
+<p>It is not a dictionary. It does not find broken plurals (<code>كتب</code> for <code>كتاب</code>), verb forms or synonyms. In
+English only one final <em>s</em> is dropped from a query word of 4 letters or more, so <code>springs</code> finds
+<em>spring</em>, but <code>companies</code> does not find <em>company</em>.</p>
+<p>Being forgiving means some extra matches: a short Arabic word can be found inside an unrelated longer
+one, and <code>art</code> finds <em>article</em>. Ranking puts whole words first.</p>
+<h2 id="order-of-results">Order of results</h2>
+<ol>
+<li>A match in the title before a match in the text.</li>
+<li>A whole word before the beginning of a word, and that before the inside of a word.</li>
+<li>A title with several of your words together, as typed, moves up.</li>
+<li>Otherwise the newest document first (by when it was created).</li>
+</ol>
+<p>Each word adds to the score, so with several words a document that matches them well in the text can
+pass one with a weaker match in the title. How often a word appears does not count.</p>
+<h2 id="what-is-never-indexed">What is never indexed</h2>
+<p>Fields with <code>hidden: true</code> or with <code>access.read</code>, and everything inside them, are never indexed, even
+if the person searching may read them. The index is shared by everyone, so otherwise a visitor could
+guess a secret value by searching for parts of it and seeing whether a document comes back. For the
+same reason, naming such a field in <code>search.fields</code> is a config error.</p>
+<p>Relationships and uploads are not followed: the text of a linked document is found under that
+document. Numbers, dates and checkboxes are not indexed.</p>
+<h2 id="access">Access</h2>
+<p>A search uses the same rules as <code>find</code>: <code>read</code> access and its constraints, <code>readVersions</code> for drafts,
+published languages only, and nothing from the <a href="config.html#trash">trash</a>. The index only narrows what
+those rules allow. Titles and excerpts are made from the document as the user reads it.</p>
+<p><strong>An <code>afterRead</code> hook that hides or rewrites text does not hide it from matching.</strong> The index holds
+the stored text, so a search can still find a document by words the hook removes. To keep text from
+being searched, put <code>access: { read }</code> on the field, or leave it out of <code>search.fields</code>.</p>
+<h2 id="a-public-endpoint">A public endpoint</h2>
+<p>When visitors may read a searchable collection, anyone can search it, through your page and through
+<code>/api/search</code>. A search reads the whole index, so it costs more than an ordinary page. Gluon does not
+rate-limit it: put a limit in your proxy (<a href="deployment.html#search">deployment.md</a>), or in the app's
+<code>handle</code> hook as the <a href="example.html">example site</a> does in <code>src/lib/server/limits.js</code>.</p>
+<p><strong>Static sites</strong> need a running server for search: a prerendered page cannot answer a query.</p>
+<h2 id="your-own-matching">Your own matching</h2>
+<p>The two functions behind the matching are safe to use in the browser:</p>
+<pre><code class="language-js">import { searchWords, highlight } from 'gluon-cms/client';
+
+const words = searchWords('المياه المعدنية');  // [{ text, inside }]
+const parts = highlight('أهمية المياه', words); // [{ text, hit }]
+</code></pre>
+<p><code>highlight(text, words, { around })</code> returns the part around the first match, with <code>around</code>
+characters of context (default 70), and marks exactly what a search would match. Use it to mark words
+in your own lists, for example on the page a result opens.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Every search scans the index of the collections searched. That is fine for tens of thousands of
+documents: with 20,000 of about 450 words in one language, a search took 0.1 to 0.2 seconds on
+SQLite and 0.2 to 0.3 on Postgres (on a developer's Mac). For millions, or for typo tolerance,
+word forms and weighting, send your content to a search service from <a href="config.html#hooks">hooks</a>.</li>
+<li>No phrase search, no &quot;or&quot;, no excluding words.</li>
+<li>The index takes roughly as much room as the text itself, once per language, and twice with drafts.</li>
+</ul>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../search.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html" aria-current="page">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

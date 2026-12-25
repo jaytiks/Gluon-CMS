@@ -1,0 +1,170 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gluon CMS | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="gluon-cms">Gluon CMS</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#install">Install</a></li><li><a href="#documentation">Documentation</a></li><li><a href="#repository-layout">Repository layout</a></li><li><a href="#development">Development</a></li><li><a href="#licence">Licence</a></li></ul></details></nav>
+<p>A code-first, self-hosted CMS that installs inside a SvelteKit app. One project, one deploy: the admin panel, the content API and the public site
+live in the same SvelteKit app.</p>
+<ul>
+<li>Content structure is defined in <code>cms.config.js</code>, not by clicking in a UI.</li>
+<li>Server code reads content straight from the database with the Local API
+(<code>await cms.find(...)</code> in <code>+page.server.js</code>).</li>
+<li>Validation, access control and hooks run the same way for every caller.</li>
+<li>English and Arabic (right-to-left) from the start.</li>
+<li>Built-in <a href="search.html">search</a>, including Arabic, with no search service.</li>
+<li>For teams: <a href="admin.html#when-two-people-edit-the-same-entry">edit conflict protection</a>, a
+<a href="config.html#trash">trash</a> and <a href="drafts.html#scheduled-publishing">scheduled publishing</a>.</li>
+<li>Public pages can be static and still follow the content: the running app updates them itself when
+something is published (<a href="deployment.html#updating-pages-inside-the-app">how it works</a>).</li>
+</ul>
+<blockquote>
+<p><strong>Status: early release.</strong> The packages are on npm, in the <a href="https://www.npmjs.com/org/gluon-cms">gluon-cms</a>
+organisation. No real site has run on Gluon in production yet, and minor versions may contain
+breaking changes. Known gaps: no testing with screen readers yet, and no CI. S3-compatible storage
+has only been tested against a fake server in this repository, not with MinIO, Amazon S3 or
+Cloudflare R2.</p>
+</blockquote>
+<h2 id="install">Install</h2>
+<p>A new site, with pages, an admin panel and a REST API:</p>
+<pre><code class="language-bash">npm create gluon-cms
+</code></pre>
+<p>In a SvelteKit 3 app you have, with SQLite (for Postgres, <code>@gluon-cms/db-postgres</code>):</p>
+<pre><code class="language-bash">npm install gluon-cms @gluon-cms/db-sqlite
+</code></pre>
+<p>Then follow <a href="getting-started.html">Getting started</a>.</p>
+<h2 id="documentation">Documentation</h2>
+<p><strong><a href="index.html">HTML documentation</a></strong> — open locally in a browser. No server or JavaScript
+required. To refresh the pages after editing the Markdown sources, use an isolated Python
+environment with <code>mistune==3.2.0</code> and run <code>python docs/build_html.py</code>.</p>
+<p><strong><a href="index.html">Project handbook</a></strong> — run the example, publish a translation, trace a request,
+extend the content model and operate a site. Includes the current architecture and troubleshooting.</p>
+<ul>
+<li><a href="cli.html">CLI and maintenance commands</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="deployment.html">Deployment</a></li>
+<li><a href="config.html">Config reference</a></li>
+<li><a href="fields.html">Field reference</a></li>
+<li><a href="local-api.html">Local API reference</a></li>
+<li><a href="admin.html">Admin panel</a></li>
+<li><a href="media.html">Media and uploads</a></li>
+<li><a href="drafts.html">Drafts, versions and live preview</a></li>
+<li><a href="search.html">Search</a></li>
+<li><a href="localization.html">Languages, Arabic and right to left</a></li>
+<li><a href="auth.html">Authentication</a></li>
+<li><a href="audit-log.html">Audit log</a></li>
+<li><a href="rest-api.html">REST API reference</a></li>
+<li><a href="postgres.html">Postgres</a></li>
+<li><a href="payments.html">Payments</a></li>
+<li><a href="types.html">Types for your content</a></li>
+<li><a href="roadmap.html">Roadmap</a>: what is planned, proposed and still to check</li>
+<li><a href="dependencies.html">Dependency maintenance</a> and <a href="security.html">security policy</a></li>
+<li><a href="architecture.html">Original architecture proposal</a> (historical)</li>
+</ul>
+<h2 id="repository-layout">Repository layout</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Path</th>
+  <th>Package</th>
+  <th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>packages/gluon-cms</code></td>
+  <td><a href="https://www.npmjs.com/package/gluon-cms"><code>gluon-cms</code></a></td>
+  <td>Config, fields, validation, access, hooks, Local API, <code>gluon</code> CLI</td>
+</tr>
+<tr>
+  <td><code>packages/create-gluon-cms</code></td>
+  <td><a href="https://www.npmjs.com/package/create-gluon-cms"><code>create-gluon-cms</code></a></td>
+  <td><code>npm create gluon-cms</code>: asks for the database and languages, and writes a new site</td>
+</tr>
+<tr>
+  <td><code>packages/drizzle</code></td>
+  <td><a href="https://www.npmjs.com/package/@gluon-cms/drizzle"><code>@gluon-cms/drizzle</code></a></td>
+  <td>Shared Drizzle layer: table mapping, query compiler, document store, migrations</td>
+</tr>
+<tr>
+  <td><code>packages/db-sqlite</code></td>
+  <td><a href="https://www.npmjs.com/package/@gluon-cms/db-sqlite"><code>@gluon-cms/db-sqlite</code></a></td>
+  <td>SQLite adapter (libSQL)</td>
+</tr>
+<tr>
+  <td><code>packages/db-postgres</code></td>
+  <td><a href="https://www.npmjs.com/package/@gluon-cms/db-postgres"><code>@gluon-cms/db-postgres</code></a></td>
+  <td>Postgres adapter (node-postgres, or PGlite for development)</td>
+</tr>
+<tr>
+  <td><code>packages/storage-s3</code></td>
+  <td><a href="https://www.npmjs.com/package/@gluon-cms/storage-s3"><code>@gluon-cms/storage-s3</code></a></td>
+  <td>Optional: uploads in Amazon S3, Cloudflare R2, MinIO or another S3-compatible bucket</td>
+</tr>
+<tr>
+  <td><code>packages/payments</code></td>
+  <td><a href="https://www.npmjs.com/package/@gluon-cms/payments"><code>@gluon-cms/payments</code></a></td>
+  <td>Optional: one-time payments, with a Stripe adapter and a test gateway</td>
+</tr>
+<tr>
+  <td><code>apps/example</code></td>
+  <td>—</td>
+  <td><a href="example.html">Example corporate site</a> in English and Arabic</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="development">Development</h2>
+<p>Requires Node 22+ and pnpm 10.</p>
+<pre><code class="language-bash">pnpm install
+pnpm test        # Vitest
+pnpm typecheck   # JSDoc types (TypeScript) and Svelte components (svelte-check)
+pnpm test:e2e    # Playwright + axe-core against a production build of the example
+</code></pre>
+<p>The source is plain JavaScript with JSDoc types.</p>
+<p>The unit tests use SQLite. To run them on Postgres:</p>
+<pre><code class="language-bash">GLUON_TEST_DB=pglite pnpm test
+GLUON_TEST_DB=postgres GLUON_TEST_PG_URL=postgres://user@localhost:5432/a_test_database pnpm test
+</code></pre>
+<p><code>pnpm test:e2e</code> uses the installed Google Chrome (<code>channel: 'chrome'</code>), or Playwright's Chromium when
+<code>CI</code> is set. The example is served on port 4198; <code>E2E_PORT</code> changes it.</p>
+<h3 id="publishing-to-npm">Publishing to npm</h3>
+<p>Raise the <code>version</code> of each package that changed. If <code>@gluon-cms/drizzle</code> changed, raise both database
+adapters too: they need that exact version. After a new minor version of <code>gluon-cms</code> or an adapter (0.1 to
+0.2), raise <code>create-gluon-cms</code>, <code>@gluon-cms/storage-s3</code> and <code>@gluon-cms/payments</code> too: their <code>^0.1.0</code> does
+not include 0.2. Run the tests and commit, then:</p>
+<pre><code class="language-bash">pnpm install
+pnpm -r publish --dry-run   # shows what would be published
+pnpm -r publish
+</code></pre>
+<p>This publishes the packages in the right order and skips versions that npm already has. Use <code>pnpm publish</code>, not <code>npm publish</code>: only pnpm replaces the <code>workspace:</code> versions and the entry points that
+serve this repository with the published ones.</p>
+<h2 id="licence">Licence</h2>
+<p><a href="license.html">MIT</a></p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../../README.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html" aria-current="page">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "types": ["node", "svelte", "@sveltejs/kit"],
+    "paths": {
+      "$app/*": ["./node_modules/@sveltejs/kit/src/runtime/app/*/public.d.ts"]
+    }
+  },
+  "include": ["src/**/*.js", "src/**/*.svelte", "src/**/*.d.ts"]
+}

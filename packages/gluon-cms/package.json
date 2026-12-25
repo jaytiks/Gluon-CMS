@@ -1,0 +1,116 @@
+{
+  "name": "gluon-cms",
+  "version": "0.1.0",
+  "description": "A code-first CMS that installs inside your SvelteKit app.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaytiks/Gluon-CMS.git",
+    "directory": "packages/gluon-cms"
+  },
+  "homepage": "https://github.com/jaytiks/Gluon-CMS/tree/main/packages/gluon-cms#readme",
+  "bugs": "https://github.com/jaytiks/Gluon-CMS/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./sveltekit/rest": "./src/sveltekit/rest.js",
+    "./sveltekit/admin": "./src/sveltekit/admin.js",
+    "./admin": {
+      "svelte": "./src/ui/index.js",
+      "default": "./src/ui/index.js"
+    },
+    "./client": "./src/client.js",
+    "./types": {
+      "types": "./src/types.d.ts"
+    },
+    "./components": {
+      "svelte": "./src/components/index.js",
+      "default": "./src/components/index.js"
+    }
+  },
+  "bin": {
+    "gluon": "./src/cli/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "@gluon-cms/db-postgres": "workspace:*",
+    "@electric-sql/pglite": "0.6.3",
+    "@gluon-cms/db-sqlite": "workspace:*",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "sharp": "0.35.6",
+    "svelte": "^5.61.1",
+    "svelte-check": "4.8.1",
+    "typescript": "5.9.3",
+    "vite": "^8.4.4",
+    "@sveltejs/package": "3.0.3"
+  },
+  "peerDependencies": {
+    "@sveltejs/kit": "^3.0.0",
+    "sharp": ">=0.34.0",
+    "svelte": "^5.57.1"
+  },
+  "peerDependenciesMeta": {
+    "@sveltejs/kit": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "sharp": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "check:svelte": "svelte-check --tsconfig ./tsconfig.svelte.json --threshold warning --fail-on-warnings",
+    "package": "svelte-package -i src -o dist --tsconfig ./tsconfig.package.json",
+    "prepack": "svelte-package -i src -o dist --tsconfig ./tsconfig.package.json"
+  },
+  "dependencies": {
+    "@tiptap/core": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./sveltekit/rest": {
+        "types": "./dist/sveltekit/rest.d.ts",
+        "default": "./dist/sveltekit/rest.js"
+      },
+      "./sveltekit/admin": {
+        "types": "./dist/sveltekit/admin.d.ts",
+        "default": "./dist/sveltekit/admin.js"
+      },
+      "./admin": {
+        "types": "./dist/ui/index.d.ts",
+        "svelte": "./dist/ui/index.js",
+        "default": "./dist/ui/index.js"
+      },
+      "./client": {
+        "types": "./dist/client.d.ts",
+        "default": "./dist/client.js"
+      },
+      "./types": {
+        "types": "./dist/types.d.ts"
+      },
+      "./components": {
+        "types": "./dist/components/index.d.ts",
+        "svelte": "./dist/components/index.js",
+        "default": "./dist/components/index.js"
+      }
+    },
+    "bin": {
+      "gluon": "./dist/cli/index.js"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "$app/tsconfig",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": ["src", "cms.config.js", "scripts"]
+}

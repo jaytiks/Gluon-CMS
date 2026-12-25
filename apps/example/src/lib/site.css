@@ -1,0 +1,275 @@
+/* Logical properties throughout (inline/block, start/end), so the same rules serve Arabic. */
+:root {
+  --ink: #0e2a2e;
+  --muted: #48615f;
+  --accent: #0c6675;
+  --accent-strong: #074954;
+  --surface: #fff;
+  --ground: #f3f7f5;
+  --tint: #dfebe7;
+  --line: #c4d4d0;
+  --control: #68817e;
+  --radius: 0.25rem;
+  /* The colour of a water: set by .tone-… classes, chosen on each product in the CMS. */
+  --tone: var(--accent);
+  --tone-soft: var(--tint);
+}
+.tone-sky {
+  --tone: #335f98;
+  --tone-soft: #d3e3f2;
+}
+.tone-lake {
+  --tone: #0c6675;
+  --tone-soft: #c9e5e7;
+}
+.tone-pine {
+  --tone: #2a6843;
+  --tone-soft: #cfe7d8;
+}
+.tone-moss {
+  --tone: #555e0e;
+  --tone-soft: #e3e8c0;
+}
+.tone-plum {
+  --tone: #7c3a5c;
+  --tone-soft: #efdbe5;
+}
+.tone-rust {
+  --tone: #8f3b12;
+  --tone-soft: #f5dcc8;
+}
+/* Markazi Text is drawn small, so everything starts a step larger. */
+html {
+  font-size: 120%;
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family: 'Markazi Text Variable', Georgia, 'Geeza Pro', serif;
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--ground);
+}
+[lang='ar'] body {
+  line-height: 1.6;
+}
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+[lang='ar'] :is(h1, h2, h3) {
+  line-height: 1.2;
+}
+h1 {
+  margin-block: 0 1rem;
+  font-size: clamp(2.5rem, 6vw, 4.25rem);
+}
+h2 {
+  margin-block: 0 1rem;
+  font-size: clamp(1.9rem, 4vw, 2.9rem);
+}
+h3 {
+  font-size: 1.375rem;
+}
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+a:hover {
+  color: var(--accent-strong);
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+footer :focus-visible {
+  outline-color: #fff;
+}
+main:focus {
+  outline: none;
+}
+img {
+  max-inline-size: 100%;
+}
+.wrap {
+  inline-size: min(66rem, 100% - 2.25rem);
+  margin-inline: auto;
+}
+.narrow {
+  inline-size: min(36rem, 100% - 2.25rem);
+}
+.section {
+  padding-block: clamp(2.5rem, 7vw, 5rem);
+}
+.lead {
+  max-inline-size: 38rem;
+  margin-block: 0 1.5rem;
+  font-size: 1.3125rem;
+  line-height: 1.35;
+  text-wrap: pretty;
+  color: var(--muted);
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2.75rem;
+  padding-inline: 1.5rem;
+  font: inherit;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #fff;
+  text-decoration: none;
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.button:disabled {
+  cursor: default;
+}
+.button:hover {
+  color: #fff;
+  background: var(--accent-strong);
+}
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 1;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+}
+.skip:not(:focus) {
+  clip-path: inset(50%);
+  block-size: 1px;
+  inline-size: 1px;
+  padding: 0;
+  overflow: hidden;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 2.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Bottles stand two to a row on a phone. */
+.cards.waters {
+  grid-template-columns: repeat(auto-fill, minmax(min(9rem, 45%), 1fr));
+}
+@media (min-width: 48rem) {
+  .cards.waters {
+    grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  }
+}
+.cards > li {
+  display: grid;
+}
+.cover {
+  inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius);
+}
+/* The whole card is clickable; the link text stays the heading. */
+.card {
+  position: relative;
+}
+.card :is(h2, h3) a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.card :is(h2, h3) a {
+  color: inherit;
+  text-decoration-color: transparent;
+}
+.card:hover :is(h2, h3) a {
+  text-decoration-color: currentColor;
+}
+.prose {
+  font-size: 1.1875rem;
+}
+.prose :is(h2, h3) {
+  margin-block: 2.25rem 0.75rem;
+  font-size: 1.8rem;
+}
+.prose h3 {
+  font-size: 1.4rem;
+}
+.prose > :first-child {
+  margin-block-start: 0;
+}
+.prose li {
+  margin-block: 0.5rem;
+}
+.prose li > p {
+  margin: 0;
+}
+.prose li::marker {
+  color: var(--tone);
+}
+.prose :is(ul, ol) {
+  padding-inline-start: 1.5rem;
+}
+.prose blockquote {
+  margin: 2.25rem 0;
+  font-size: 1.65rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--tone);
+}
+.prose figure {
+  margin: 2.25rem 0;
+}
+.prose figure img {
+  display: block;
+  block-size: auto;
+  border-radius: var(--radius);
+}
+/* Contour lines, in whatever colour the element's text has. */
+.contours {
+  position: relative;
+  isolation: isolate;
+}
+.contours::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: currentColor;
+  mask: url('./assets/contours.svg') center / cover;
+  opacity: 0.16;
+}

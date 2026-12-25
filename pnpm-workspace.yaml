@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+  - apps/*
+onlyBuiltDependencies:
+  - "@libsql/client"
+# Security overrides. Keep each one as narrow as possible and remove it once upstream ships a fix
+# (see docs/dependencies.md).
+overrides:
+  # GHSA-67mh-4wv8-2f99: drizzle-kit 0.31 (latest stable) pulls esbuild 0.18 through
+  # @esbuild-kit/core-utils. Use the esbuild drizzle-kit itself already depends on.
+  "@esbuild-kit/core-utils>esbuild": "0.25.12"

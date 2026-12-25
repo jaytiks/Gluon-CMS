@@ -1,0 +1,256 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gluon CLI and maintenance | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="gluon-cli-and-maintenance">Gluon CLI and maintenance</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#running-the-site">Running the site</a></li><li><a href="#schema-changes">Schema changes</a></li><li><a href="#scheduled-publishing">Scheduled publishing</a></li><li><a href="#search">Search</a></li><li><a href="#types-accounts-and-mail">Types, accounts and mail</a></li><li><a href="#payments">Payments</a></li><li><a href="#uploaded-files">Uploaded files</a></li><li><a href="#backup-and-recovery">Backup and recovery</a></li></ul></details></nav>
+<p>Run <code>pnpm exec gluon --help</code> from the app directory (with npm, <code>npx gluon --help</code>, and so on for every
+command here). <code>--config &lt;file&gt;</code> selects the config;
+<code>--env-file &lt;file&gt;</code> selects the environment file in place of <code>.env</code>. Relative paths resolve
+from the working directory. <a href="#running-the-site"><code>start</code></a> is different: it reads neither by itself.</p>
+<h2 id="running-the-site">Running the site</h2>
+<pre><code class="language-bash">pnpm exec vite build
+pnpm exec gluon start
+</code></pre>
+<p><code>gluon start</code> serves the built site as <code>node build</code> does, with the same variables (<code>PORT</code>, <code>HOST</code>,
+<code>ORIGIN</code>, …). With <a href="deployment.html#updating-pages-inside-the-app"><code>rebuild.inApp</code></a> it also updates
+the static pages when content changes. Without it, it behaves as <code>node build</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Flag</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>--build &lt;dir&gt;</code></td>
+  <td>The adapter-node output (default: <code>build</code>).</td>
+</tr>
+<tr>
+  <td><code>--env-file &lt;file&gt;</code></td>
+  <td>Load this environment file, if it exists.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Unlike the other commands, <code>start</code> does not read <code>.env</code> by itself, so development settings do not
+reach production. It does not read <code>cms.config.js</code> either (<code>--config</code> has no effect): the config is
+in the build.</p>
+<h2 id="schema-changes">Schema changes</h2>
+<pre><code class="language-bash">pnpm exec gluon migrate:create add_reading_note
+pnpm exec gluon migrate:status
+pnpm exec gluon migrate
+</code></pre>
+<p>Review the generated JavaScript and JSON snapshot together. Use separate migrations for SQLite
+and Postgres. Apply the initial migration to an empty database, not one already created by schema
+push. See <a href="deployment.html#migrations">Deployment</a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command or flag</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>migrate:create [name] --rename table.old:new</code></td>
+  <td>Preserve data in a renamed column. Repeat for multiple changes.</td>
+</tr>
+<tr>
+  <td><code>migrate:create [name] --accept-drops</code></td>
+  <td>Confirm intentional removal of columns or tables. Applying the migration deletes their data.</td>
+</tr>
+<tr>
+  <td><code>migrate:status</code></td>
+  <td>List applied and pending migration names; does not detect schema drift.</td>
+</tr>
+<tr>
+  <td><code>migrate:down</code></td>
+  <td>Roll back the last batch. Recreating a column does not restore deleted values.</td>
+</tr>
+<tr>
+  <td><code>migrate:fresh</code></td>
+  <td>Drop all tables and start again. Disposable development databases only.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Before maintenance:</strong> when <code>migrate: 'onStartup'</code> is configured, opening the CMS can apply
+pending migrations even during commands such as <code>migrate:status</code> or <code>backup</code>. Back up using the
+deployed release before introducing new migration files, or use a maintenance config without
+startup migrations.</p>
+<h2 id="scheduled-publishing">Scheduled publishing</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>schedule:run</code></td>
+  <td>Carry out the <a href="drafts.html#scheduled-publishing">scheduled</a> publishes and unpublishes that are due, once, and print how many were done, failed and will be retried. Exits 1 when one failed for good (not for one that will be retried). Like the server, it refuses to run while migrations are pending.</td>
+</tr>
+</tbody>
+</table></div>
+<p>It is for hosts whose server does not run all the time: run it from cron, with the site's own
+variables. See <a href="deployment.html#scheduled-publishing">Deployment</a>. The other commands, and <code>gluon</code>
+in general, never carry out schedules by themselves.</p>
+<h2 id="search">Search</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>search:reindex [collection…]</code></td>
+  <td>Rebuild the <a href="search.html">search</a> index of the named collections, or of every searchable one, and print how many documents each had.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The app does this by itself for existing content after it starts, and keeps the index up to date on
+every save. Run the command after changing content without going through Gluon, such as with SQL or an
+import straight into the database. It needs the migration that added search to be applied.</p>
+<h2 id="types-accounts-and-mail">Types, accounts and mail</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>generate:types [--out &lt;file&gt;] [--format &lt;dts\|jsdoc&gt;]</code></td>
+  <td>Generate content types from config without opening the database.</td>
+</tr>
+<tr>
+  <td><code>create-admin --email &lt;email&gt; [--name &lt;name&gt;]</code></td>
+  <td>Create the first administrator. The password is prompted or read from stdin, never from a flag.</td>
+</tr>
+<tr>
+  <td><code>create-admin --additional</code></td>
+  <td>Permit creating an administrator even when accounts exist. Still requires <code>--email</code>.</td>
+</tr>
+<tr>
+  <td><code>email:test --to &lt;address&gt;</code></td>
+  <td>Check delivery through the configured provider. Provider acceptance does not guarantee inbox delivery.</td>
+</tr>
+</tbody>
+</table></div>
+<p>See <a href="types.html">Types</a>, <a href="auth.html#the-first-user">First user</a> and <a href="deployment.html#email">Email</a>.</p>
+<h2 id="payments">Payments</h2>
+<p>The optional <a href="payments.html"><code>@gluon-cms/payments</code></a> package has a command of its own, <code>gluon-payments</code>. It
+takes the same <code>--config</code> and <code>--env-file</code>.</p>
+<p>On a server, and in every scheduled job, give it the site's own variables, for example with
+<code>--env-file /etc/site.env</code>. Without them it can check an empty database, with the test gateway: <code>reconcile</code>
+then exits 1, but <code>sync</code> exits 0. See
+<a href="payments.html#running-the-commands-on-a-server">Running the commands on a server</a>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>gluon-payments reconcile [--from &lt;date&gt;] [--to &lt;date&gt;]</code></td>
+  <td>Compare payments with the gateways and repair what was missed. Default: the last 3 days. Says how many payments it checked with which gateway. Also names payments of other days that need review. Exits 1 when something needs a person, or when there is no gateway but the test gateway. <a href="payments.html#reconciliation">Schedule it daily</a>.</td>
+</tr>
+<tr>
+  <td><code>gluon-payments sync</code></td>
+  <td>Run the background check once, for sites whose server does not run all the time.</td>
+</tr>
+<tr>
+  <td><code>gluon-payments receipt --payment &lt;id&gt;</code></td>
+  <td>Queue the receipt of a paid payment again.</td>
+</tr>
+<tr>
+  <td><code>gluon-payments resolve --payment &lt;id&gt; --reason &lt;reason&gt;</code></td>
+  <td>Clear the review flag of a payment that a person has dealt with.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="uploaded-files">Uploaded files</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>uploads:check</code></td>
+  <td>For each storage, write a small test file, read it, check that a second write of it is refused and that listing finds it (where the storage can list), then delete it, also after a failure. Exits 1 on a problem and says what to do.</td>
+</tr>
+<tr>
+  <td><code>uploads:import &lt;folder&gt;</code></td>
+  <td>Copy <code>&lt;folder&gt;/&lt;collection&gt;/&lt;file&gt;</code> into the configured storage, such as from a local upload folder into a bucket. Skips files already there with the same size; reports the same name with another size as a conflict and exits 1. Changes no document and deletes nothing. Refuses when the storage is that same folder.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Neither command opens the database. See
+<a href="media.html#s3-compatible-storage">S3-compatible storage</a> and
+<a href="deployment.html#moving-an-existing-site-from-disk-to-a-bucket">Moving from disk to a bucket</a>.</p>
+<h2 id="backup-and-recovery">Backup and recovery</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Command</th>
+  <th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>backup:keygen</code></td>
+  <td>Generate the distinct <code>GLUON_BACKUP_KEY</code>. Store it securely, away from archives.</td>
+</tr>
+<tr>
+  <td><code>backup [--out &lt;file-or-directory&gt;] [--skip-remote-files]</code></td>
+  <td>Save the database, uploaded files and manifest in an encrypted archive. Includes files in a bucket or other storage that can list them, unless <code>--skip-remote-files</code>.</td>
+</tr>
+<tr>
+  <td><code>backup:verify &lt;file&gt;</code></td>
+  <td>Verify the archive. For a full Postgres drill, pass <code>--scratch-url</code> pointing to an empty, disposable database.</td>
+</tr>
+<tr>
+  <td><code>restore &lt;file&gt;</code></td>
+  <td>Restore to configured storage. Stop the app first and confirm the database and upload targets.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Practice restoring in staging. Keep backups and keys apart, and don't routinely override
+the nonempty-target or migration-mismatch safeguards. See <a href="deployment.html#backups">Backups</a>.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../cli.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html" aria-current="page">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

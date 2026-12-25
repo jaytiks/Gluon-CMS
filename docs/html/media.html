@@ -1,0 +1,588 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Media: upload collections | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="media-upload-collections">Media: upload collections</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#what-a-document-holds">What a document holds</a></li><li><a href="#uploading">Uploading</a></li><li><a href="#what-happens-to-a-file">What happens to a file</a></li><li><a href="#serving-files">Serving files</a></li><li><a href="#trash">Trash</a></li><li><a href="#folders">Folders</a></li><li><a href="#showing-images-on-the-site">Showing images on the site</a></li><li><a href="#site-wide-options">Site-wide options</a></li><li><a href="#choosing-a-storage">Choosing a storage</a></li><li><a href="#s3-compatible-storage">S3-compatible storage</a></li><li><a href="#writing-a-storage-adapter">Writing a storage adapter</a></li><li><a href="#deploying">Deploying</a></li></ul></details></nav>
+<p>An <strong>upload collection</strong> stores one file per document, with the document's own fields beside
+it (alt text, credit…). Images get resized versions for responsive <code>srcset</code>s and a focal point
+that decides how they are cropped. Upload fields and rich text point at these documents.</p>
+<pre><code class="language-js">{
+  slug: 'media',
+  access: { read: () =&gt; true, create: isEditor, update: isEditor, delete: isEditor },
+  upload: {
+    mimeTypes: ['image/*', 'application/pdf'],   // default: JPEG, PNG, GIF, WebP, AVIF
+    maxFileSize: 20 * 1024 * 1024,               // bytes (default: the site-wide value, 20 MB)
+    imageSizes: [
+      { name: 'thumbnail', width: 400, height: 300 },  // cropped to exactly 400 × 300
+      { name: 'medium', width: 960 },                  // 960 wide, height follows
+      { name: 'large', width: 1920 }
+    ],
+    format: 'webp',        // resized versions: 'webp' (default), 'avif', 'jpeg', 'png' or 'original'
+    focalPoint: true,      // default true
+    folders: true,         // sort the files into folders (default false; needs a migration)
+    placeholder: true      // a tiny blurred preview as a data URL (default true)
+  },
+  fields: [{ name: 'alt', type: 'text', required: true, localized: true }]
+}
+</code></pre>
+<p><code>upload: true</code> uses every default.</p>
+<h2 id="what-a-document-holds">What a document holds</h2>
+<p>Gluon adds these fields; they are set from the file and cannot be written directly:</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Field</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>filename</code></td>
+  <td><code>bottle-shot.png</code>: a safe version of the uploaded name, made unique (<code>bottle-shot-1.png</code>). Unique.</td>
+</tr>
+<tr>
+  <td><code>mimeType</code>, <code>filesize</code></td>
+  <td>From the file's content (not its name or what the browser claimed).</td>
+</tr>
+<tr>
+  <td><code>width</code>, <code>height</code></td>
+  <td>Images only, upright (after EXIF rotation).</td>
+</tr>
+<tr>
+  <td><code>sizes</code></td>
+  <td><code>{ thumbnail: { filename, width, height, mimeType, filesize, url }, … }</code></td>
+</tr>
+<tr>
+  <td><code>placeholder</code></td>
+  <td>A 16-pixel WebP data URL, for a blurred preview while the image loads.</td>
+</tr>
+<tr>
+  <td><code>focalX</code>, <code>focalY</code></td>
+  <td>0–100, percent from the left and top (default 50). These <em>can</em> be written.</td>
+</tr>
+<tr>
+  <td><code>url</code></td>
+  <td>Added when reading: where the file is served (not stored).</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>useAsTitle</code> defaults to <code>filename</code>. Searching, filtering and sorting work on these fields like
+any other.</p>
+<h2 id="uploading">Uploading</h2>
+<p><strong>Admin panel:</strong> the collection's edit page has a file chooser (and drop zone), a preview, and
+the focal point: click the image, or use the two sliders (arrow keys; Home and End for the
+edges). Choosing a new file replaces the old one when you save; the old files are deleted.
+The list view shows a grid of thumbnails, or a table.</p>
+<p><strong>Local API:</strong> pass <code>file</code> with <code>create</code> (required) or <code>update</code> (replaces the file):</p>
+<pre><code class="language-js">import { readFile } from 'node:fs/promises';
+
+await cms.create({
+  collection: 'media',
+  data: { alt: 'A bottle on a table' },
+  file: { data: await readFile('bottle.jpg'), name: 'bottle.jpg' }  // or a File / Blob
+});
+</code></pre>
+<p><strong>REST API:</strong> <code>POST /api/media</code> (or <code>PATCH /api/media/:id</code>) as <code>multipart/form-data</code>, with the
+file in a <code>file</code> part and the other fields as JSON in a <code>_payload</code> part:</p>
+<pre><code class="language-bash">curl -X POST https://example.com/api/media \
+  -H &quot;Authorization: users API-Key $KEY&quot; \
+  -F &quot;file=@bottle.jpg&quot; -F '_payload={&quot;alt&quot;:&quot;A bottle on a table&quot;}'
+</code></pre>
+<p>Moving the focal point (<code>data: { focalX: 30 }</code>) re-crops only the sizes with both a width and a
+height. Their file names change (they contain a hash of the content), so cached copies never go
+stale.</p>
+<h2 id="what-happens-to-a-file">What happens to a file</h2>
+<ol>
+<li><strong>Checks.</strong> The type is read from the file's first bytes; a file whose content is not one of
+the collection's <code>mimeTypes</code> is refused, whatever its name. Then the size, and for images the
+pixel count (<code>maxPixels</code>, default 100 million, which stops &quot;decompression bombs&quot;).</li>
+<li><strong>Cleaning (images, with sharp).</strong> The image is turned upright and re-encoded, which removes
+metadata such as GPS location and camera details. GIFs are kept as uploaded (they carry no
+such metadata, and re-encoding would lose quality).</li>
+<li><strong>Resizing.</strong> Each size in <code>imageSizes</code> with a width and height is cropped around the focal
+point; a size with only a width or height keeps the proportions. Images are never enlarged:
+a size larger than the original is skipped.</li>
+<li><strong>Storing.</strong> The original and its sizes are written to storage before the database write. If
+saving the document fails (validation, a hook, the database), the files are deleted again.
+When a document is deleted permanently, or its file replaced, the old files are deleted after
+the change is committed. With <a href="config.html#trash"><code>trash</code></a>, deleting keeps the files (they are no
+longer served) until the document is deleted permanently.</li>
+</ol>
+<h3 id="accepted-types">Accepted types</h3>
+<p>Only types Gluon can recognise from their content: JPEG, PNG, GIF, WebP, AVIF, SVG and PDF.
+<code>'image/*'</code> means the bitmap types (not SVG). <strong>SVG</strong> must be listed explicitly
+(<code>'image/svg+xml'</code>) because SVG files can contain scripts; Gluon serves them with a
+<code>Content-Security-Policy</code> that blocks scripts, and does not resize them.</p>
+<h3 id="sharp">sharp</h3>
+<p>Resizing and cleaning use <a href="https://sharp.pixelplumbing.com">sharp</a>, an optional dependency:
+install it in your site (<code>npm install sharp</code>). Without it, files are checked and stored as
+uploaded (with metadata), no sizes are made, and Gluon logs a warning once. sharp works on Node
+and on Bun.</p>
+<h2 id="serving-files">Serving files</h2>
+<p>Files are served from <code>GET /api/&lt;collection&gt;/file/&lt;filename&gt;</code> (resized versions too), through the
+REST API you mounted:</p>
+<ul>
+<li>Only to people who may <strong>read</strong> the document; others get <code>404</code>, so file names are not
+confirmed. For public images, give the collection <code>read: () =&gt; true</code>.</li>
+<li>With <code>ETag</code>, <code>Last-Modified</code> and <code>Range</code> support (video and PDF viewers ask for ranges).</li>
+<li>Resized versions are cached for a year (<code>immutable</code>), originals for an hour; files that are not
+public are never stored by shared caches.</li>
+<li>Images are shown inline; other files are downloaded (<code>Content-Disposition: attachment</code>).
+Every response has <code>X-Content-Type-Options: nosniff</code>.</li>
+</ul>
+<h2 id="trash">Trash</h2>
+<p>With <a href="config.html#trash"><code>trash: true</code></a> on an upload collection, a deleted file can be restored. While
+it is in the trash its document and files are kept, <code>/api/&lt;collection&gt;/file/&lt;filename&gt;</code> answers
+<code>404</code>, its file name stays reserved, and pages that link to it behave as if the reader may not see
+it. A storage adapter with <a href="#private-or-public"><code>publicURL</code></a> links files straight to storage: Gluon
+cannot stop those addresses from working until the document is deleted permanently.</p>
+<h2 id="folders">Folders</h2>
+<p>With <code>upload: { folders: true }</code>, editors sort a collection's files into folders, and folders into
+folders. A folder is a record in the database, not a place in storage: moving a file never changes its
+address.</p>
+<p><strong>Turning it on</strong> adds a table for the folders and a column for the file's folder, so create a
+migration: <code>gluon migrate:create media_folders</code>, then <code>gluon migrate</code>. The files you have start at the
+top level. The collection must not have a field of its own called <code>folder</code>, and no other collection may
+be called <code>&lt;slug&gt;-folders</code>.</p>
+<p>What editors see is described in <a href="admin.html#media-folders">admin.md</a>.</p>
+<h3 id="rules">Rules</h3>
+<ul>
+<li>Two folders in the same place cannot have the same name; capitals do not count as a difference.</li>
+<li>A folder cannot be moved into itself or into a folder inside it.</li>
+<li>Folders go at most 10 levels deep. A name has at most 100 characters.</li>
+</ul>
+<h3 id="deleting-a-folder-deletes-its-files">Deleting a folder deletes its files</h3>
+<p>Deleting a folder also deletes the folders in it, at every level, and <strong>all their files</strong>. The panel
+always asks first and says how many. Either everything is deleted or nothing: if the user may not delete
+one of the files, or a hook refuses, nothing is.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>The collection has</th>
+  <th>The files</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><a href="config.html#trash"><code>trash</code></a></td>
+  <td>go to the trash and can be restored</td>
+</tr>
+<tr>
+  <td>no <code>trash</code></td>
+  <td>are deleted permanently, and links to them are cleared</td>
+</tr>
+</tbody>
+</table></div>
+<p>Folders themselves do not go to the trash. A file restored after its folder was deleted comes back at
+the <strong>top level</strong>. A file that was in the trash already stays there.</p>
+<h3 id="who-may-do-what">Who may do what</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Action</th>
+  <th>Needs, on the upload collection</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>See the folders</td>
+  <td><code>read</code>, and also use of the admin panel or <code>update</code></td>
+</tr>
+<tr>
+  <td>Create, rename or move a folder</td>
+  <td><code>update</code> (see below)</td>
+</tr>
+<tr>
+  <td>Move files</td>
+  <td><code>update</code> on each file</td>
+</tr>
+<tr>
+  <td>Delete a folder</td>
+  <td><code>update</code>, and <code>delete</code> on each file in it</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>A rule for some files only.</strong> When <code>update</code> returns a condition, such as &quot;your own files&quot;, people who
+use the admin panel may work with folders, and the condition applies to each file. Other accounts, such as
+customers, may not see or change folders: for them <code>update</code> must return <code>true</code>.</li>
+<li><strong>Folder names are not public.</strong> Visitors and customers cannot list folders, even when anyone may read
+the files. A file's <code>folder</code> is always only an id, whatever the <code>depth</code>.</li>
+<li><strong>Folders do not control access.</strong> Putting a file in a folder does not hide it from anyone who may read
+the collection.</li>
+</ul>
+<h3 id="from-code">From code</h3>
+<p>The folders of <code>media</code> are the collection <code>media-folders</code>, with the fields <code>name</code> and <code>parent</code> (empty at
+the top level). A file has a field <code>folder</code>.</p>
+<pre><code class="language-js">const folder = await cms.create({ collection: 'media-folders', data: { name: '2026', parent: campaigns.id }, user });
+await cms.update({ collection: 'media', id, data: { folder: folder.id }, user });
+await cms.find({ collection: 'media', where: { folder: { equals: folder.id } }, user });   // directly in it
+await cms.find({ collection: 'media', where: { folder: { exists: false } }, user });       // at the top level
+
+// Not empty: say how much you expect to delete, at every level.
+await cms.delete({ collection: 'media-folders', id: folder.id, contents: { folders: 2, files: 34 }, user });
+</code></pre>
+<p>If <code>contents</code> is missing or no longer right, nothing is deleted: the call throws <code>FolderNotEmpty</code> (status
+409), whose <code>contents</code> has the current totals. This also holds with <code>overrideAccess</code>. In the REST API the
+totals go in the address:</p>
+<pre><code>DELETE /api/media-folders/:id?folders=2&amp;files=34
+</code></pre>
+<p>A refusal is a <code>409</code> with <code>code: &quot;folder_not_empty&quot;</code> and <code>contents: { folders, files }</code> in the error. Hooks
+and the audit log see each file and each folder as a delete of its own.</p>
+<h2 id="showing-images-on-the-site">Showing images on the site</h2>
+<pre><code class="language-svelte">&lt;script&gt;
+  import { Image } from 'gluon-cms/components';
+  let { data } = $props();
+&lt;/script&gt;
+
+&lt;Image media={data.page.hero} sizes=&quot;(min-width: 60rem) 50vw, 100vw&quot; class=&quot;hero&quot; /&gt;
+</code></pre>
+<p><code>Image</code> writes <code>src</code>, a <code>srcset</code> of the resized versions that have the original's shape (cropped
+sizes are left out of it), <code>width</code> and <code>height</code> (no layout shift), the document's <code>alt</code> (or the
+<code>alt</code> you pass, e.g. <code>alt=&quot;&quot;</code> for decorative images), <code>loading=&quot;lazy&quot;</code> and the focal point as
+<code>object-position</code>, so CSS crops (<code>object-fit: cover</code>) keep the important part in view. <code>size=&quot;thumbnail&quot;</code>
+uses one named size instead. The populated document needs <code>depth: 1</code> or more in your <code>load</code>.</p>
+<p>Outside Svelte, <code>srcset(media)</code> from <code>gluon-cms/client</code> gives the same <code>srcset</code>.</p>
+<h2 id="site-wide-options">Site-wide options</h2>
+<pre><code class="language-js">upload: {
+  storage: localDiskStorage({ dir: 'uploads' }),  // default
+  maxFileSize: 20 * 1024 * 1024,
+  maxPixels: 100_000_000
+}
+</code></pre>
+<p><code>storage</code> is where the files go. A collection can name its own in its <code>upload</code> options.</p>
+<h2 id="choosing-a-storage">Choosing a storage</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th></th>
+  <th><code>localDiskStorage</code> (default)</th>
+  <th><code>s3Storage</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Files are</td>
+  <td>in a folder on the server</td>
+  <td>in a bucket</td>
+</tr>
+<tr>
+  <td>Fits</td>
+  <td>one server with a disk that survives deploys</td>
+  <td>several servers, or hosts whose disk is emptied</td>
+</tr>
+<tr>
+  <td>Package</td>
+  <td><code>gluon-cms</code></td>
+  <td><code>@gluon-cms/storage-s3</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Changing the storage does not move the files that are already there: see
+<a href="deployment.html#moving-an-existing-site-from-disk-to-a-bucket">Moving from disk to a bucket</a>.</p>
+<p><code>localDiskStorage({ dir })</code> keeps files in a folder, one sub-folder per collection
+(<code>uploads/media/…</code>). It never overwrites a file.</p>
+<h2 id="s3-compatible-storage">S3-compatible storage</h2>
+<p><code>@gluon-cms/storage-s3</code> keeps files in Amazon S3, or in a service with the same API, such as
+Cloudflare R2 or MinIO. It has no dependencies and needs no migration. Objects are named
+<code>&lt;prefix&gt;/&lt;collection&gt;/&lt;filename&gt;</code>.</p>
+<pre><code class="language-js">import { s3Storage } from '@gluon-cms/storage-s3';
+
+export default defineConfig(({ env }) =&gt; ({
+  // …
+  upload: {
+    storage: s3Storage({
+      bucket: env.S3_BUCKET,
+      region: 'eu-central-1',
+      credentials: { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY }
+    })
+  }
+}));
+</code></pre>
+<p>Then check that the bucket and the key work, before anyone uploads:</p>
+<pre><code class="language-bash">pnpm exec gluon uploads:check
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>bucket</code></td>
+  <td>required</td>
+  <td>The bucket's name. It must exist.</td>
+</tr>
+<tr>
+  <td><code>region</code></td>
+  <td><code>'us-east-1'</code></td>
+  <td>The bucket's region. <code>'auto'</code> for Cloudflare R2.</td>
+</tr>
+<tr>
+  <td><code>endpoint</code></td>
+  <td><code>https://s3.&lt;region&gt;.amazonaws.com</code></td>
+  <td>The origin of another provider: scheme, host and port only, without path, query or credentials.</td>
+</tr>
+<tr>
+  <td><code>credentials</code></td>
+  <td>required</td>
+  <td><code>{ accessKeyId, secretAccessKey, sessionToken? }</code>, or an async function that returns the same, plus an optional <code>expiration</code> (a <code>Date</code> or an ISO string). The result of the function is kept until 5 minutes before its <code>expiration</code>, or without one until the service rejects it.</td>
+</tr>
+<tr>
+  <td><code>prefix</code></td>
+  <td><code>''</code></td>
+  <td>A folder in the bucket, such as <code>'site-a'</code>.</td>
+</tr>
+<tr>
+  <td><code>forcePathStyle</code></td>
+  <td><code>true</code> with <code>endpoint</code> or a bucket name with dots, else <code>false</code></td>
+  <td><code>true</code>: the bucket is in the path (<code>https://host/bucket/key</code>). <code>false</code>: it is in the host name.</td>
+</tr>
+<tr>
+  <td><code>publicURL</code></td>
+  <td>none</td>
+  <td>Base address of a public bucket or CDN. Files are linked there, <a href="#private-or-public">without access checks</a>.</td>
+</tr>
+<tr>
+  <td><code>publicURLIncludesPrefix</code></td>
+  <td><code>true</code></td>
+  <td>Whether the address appended to <code>publicURL</code> includes <code>prefix</code>. Set <code>false</code> when the CDN already points into that folder.</td>
+</tr>
+<tr>
+  <td><code>conditionalWrites</code></td>
+  <td><code>true</code></td>
+  <td>Writes carry <code>If-None-Match: *</code>, so the service refuses to overwrite a file. <code>false</code> for a service that does not support it: Gluon then checks first and writes afterwards, so two writes of one name at the same moment could overwrite each other.</td>
+</tr>
+<tr>
+  <td><code>timeout</code></td>
+  <td><code>30000</code></td>
+  <td>Milliseconds to wait for an answer, per attempt.</td>
+</tr>
+<tr>
+  <td><code>allowInsecureHTTP</code></td>
+  <td><code>false</code></td>
+  <td>An <code>http:</code> endpoint is refused unless it is on the same machine (<code>localhost</code>, <code>127.0.0.1</code>), or this is <code>true</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>A wrong type or an unknown option is an error at once. A <strong>missing</strong> <code>bucket</code> or credential is not,
+so that a site can be built without secrets; it is reported when the CMS opens the database, and
+by the first request.</p>
+<p>Requests that fail for a passing reason (network errors, timeouts, 429, 500, 502, 503, 504, a
+conflicting write) are made up to three times. Error messages never contain keys, tokens or signed
+headers.</p>
+<h3 id="amazon-s3">Amazon S3</h3>
+<p>No <code>endpoint</code>. Keep <strong>Block Public Access</strong> on unless you use <code>publicURL</code>.</p>
+<pre><code class="language-js">s3Storage({
+  bucket: 'example-site-uploads',
+  region: 'eu-central-1',
+  credentials: { accessKeyId: env.S3_ACCESS_KEY_ID, secretAccessKey: env.S3_SECRET_ACCESS_KEY }
+})
+</code></pre>
+<p>With temporary credentials (a role), pass a function, so that they are renewed:</p>
+<pre><code class="language-js">credentials: async () =&gt; {
+  const { accessKeyId, secretAccessKey, sessionToken, expiration } = await yourCredentialSource();
+  return { accessKeyId, secretAccessKey, sessionToken, expiration };
+}
+</code></pre>
+<p>Gluon does not read AWS's configuration files or ask an instance for its role by itself.</p>
+<h3 id="cloudflare-r2">Cloudflare R2</h3>
+<pre><code class="language-js">s3Storage({
+  bucket: 'example-site-uploads',
+  region: 'auto',
+  endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  credentials: { accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY }
+})
+</code></pre>
+<p>The key is an R2 API token that may read and write objects in the bucket. Run <code>gluon uploads:check</code>:
+if it reports that conditional writes are not supported, set <code>conditionalWrites: false</code>.</p>
+<h3 id="minio">MinIO</h3>
+<pre><code class="language-js">s3Storage({
+  bucket: 'example-site-uploads',
+  endpoint: 'https://minio.example.com',   // http://127.0.0.1:9000 on your own machine
+  credentials: { accessKeyId: env.MINIO_ACCESS_KEY, secretAccessKey: env.MINIO_SECRET_KEY }
+})
+</code></pre>
+<p>Support for conditional writes depends on the MinIO release, so run <code>gluon uploads:check</code>, also
+after an upgrade or a downgrade. For any other S3-compatible service do the same: the check tells
+you what works.</p>
+<h3 id="what-the-key-needs">What the key needs</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Permission</th>
+  <th>On</th>
+  <th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>s3:GetObject</code></td>
+  <td>the files (<code>bucket/prefix/*</code>)</td>
+  <td>serving and backing up files</td>
+</tr>
+<tr>
+  <td><code>s3:PutObject</code></td>
+  <td>the files</td>
+  <td>uploads, <code>restore</code>, <code>uploads:import</code></td>
+</tr>
+<tr>
+  <td><code>s3:DeleteObject</code></td>
+  <td>the files</td>
+  <td>permanent deletion and replaced files</td>
+</tr>
+<tr>
+  <td><code>s3:ListBucket</code></td>
+  <td>the bucket</td>
+  <td>backups, and telling a missing file from a forbidden one</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>s3:ListBucket</code> is needed: without it Amazon S3 answers <code>403</code> instead of <code>404</code> for a file that does
+not exist, which Gluon reports as an error, and backups cannot list the files. An IAM policy:</p>
+<pre><code class="language-json">{
+  &quot;Version&quot;: &quot;2012-10-17&quot;,
+  &quot;Statement&quot;: [
+    { &quot;Effect&quot;: &quot;Allow&quot;, &quot;Action&quot;: &quot;s3:ListBucket&quot;, &quot;Resource&quot;: &quot;arn:aws:s3:::example-site-uploads&quot; },
+    {
+      &quot;Effect&quot;: &quot;Allow&quot;,
+      &quot;Action&quot;: [&quot;s3:GetObject&quot;, &quot;s3:PutObject&quot;, &quot;s3:DeleteObject&quot;],
+      &quot;Resource&quot;: &quot;arn:aws:s3:::example-site-uploads/*&quot;
+    }
+  ]
+}
+</code></pre>
+<p>With a <code>prefix</code>, the second resource can be <code>arn:aws:s3:::example-site-uploads/site-a/*</code>.
+<code>ListBucket</code> as written shows the names of everything in the bucket, so give the site a bucket of
+its own if that matters.</p>
+<h3 id="private-or-public">Private or public</h3>
+<p><strong>Private</strong> is the default. The bucket needs no public access, and files are <a href="#serving-files">served by
+Gluon</a> as from disk: read access applies, others get <code>404</code>, files in the trash are
+not served, and SVGs are sandboxed. Every download passes through your server.</p>
+<p><strong>With <code>publicURL</code></strong> pages link straight to a public bucket or a CDN in front of it, and the files
+do not pass through the app:</p>
+<pre><code class="language-js">publicURL: 'https://files.example.com'
+</code></pre>
+<p>There are then <strong>no access checks</strong>. Anyone who has the address can open the file: whatever the
+collection's <code>read</code> access says, and also while the document is in the trash, until it is deleted
+permanently (a CDN may keep a copy for longer). Use it only for files that are public anyway.</p>
+<ul>
+<li>Gluon does not make the bucket public. Set that up at your provider.</li>
+<li>Gluon's response headers do not apply. With <code>publicURL</code>, each object is stored with a content
+type, <code>Cache-Control</code> (a year for resized versions, an hour for originals) and
+<code>Content-Disposition: attachment</code> for anything but images, and for SVG.</li>
+<li>Files stored before you set <code>publicURL</code> have no <code>Cache-Control</code>. Files copied into the bucket with
+another tool may also lack <code>Content-Disposition</code>; an SVG without it opens as a page on the
+storage's address, with any script in it. <code>gluon uploads:import</code> sets it.</li>
+<li>With a Content Security Policy, <a href="deployment.html#content-security-policy-with-publicurl">allow the address in <code>img-src</code></a>.</li>
+</ul>
+<h2 id="writing-a-storage-adapter">Writing a storage adapter</h2>
+<p>A storage adapter is an object. Keys are always <code>&lt;collection&gt;/&lt;filename&gt;</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Member</th>
+  <th>Needed</th>
+  <th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>name</code></td>
+  <td>yes</td>
+  <td>A short name, such as <code>'s3'</code>.</td>
+</tr>
+<tr>
+  <td><code>put({ key, body, contentType, cacheControl?, contentDisposition?, overwrite? })</code></td>
+  <td>yes</td>
+  <td>Store a file (<code>body</code> is bytes). If the key is taken, throw an error with <code>code: 'EEXIST'</code>, unless <code>overwrite</code> is <code>true</code> (only <code>gluon restore --force</code> sets it). <code>cacheControl</code> and <code>contentDisposition</code> matter only to storage that serves files itself.</td>
+</tr>
+<tr>
+  <td><code>get(key, range?)</code></td>
+  <td>yes</td>
+  <td><code>range</code> is <code>{ start, end }</code>, both inclusive. Returns <code>null</code> for a missing file, else <code>{ body, size, totalSize, etag, lastModified }</code>: <code>body</code> is a web <code>ReadableStream</code>, <code>size</code> its length (that of the range), <code>totalSize</code> that of the whole file; <code>etag</code> and <code>lastModified</code> (a <code>Date</code>) may be <code>null</code>.</td>
+</tr>
+<tr>
+  <td><code>has(key)</code></td>
+  <td>yes</td>
+  <td>Whether the file exists.</td>
+</tr>
+<tr>
+  <td><code>delete(key)</code></td>
+  <td>yes</td>
+  <td>No error if the file is not there.</td>
+</tr>
+<tr>
+  <td><code>publicURL(key)</code></td>
+  <td>no</td>
+  <td>An address that serves the file without the app, or <code>null</code>. Files are then linked there.</td>
+</tr>
+<tr>
+  <td><code>stat(key)</code></td>
+  <td>no</td>
+  <td><code>{ totalSize, etag, lastModified }</code> or <code>null</code>, without the body. Saves reads when serving.</td>
+</tr>
+<tr>
+  <td><code>list({ prefix })</code></td>
+  <td>no</td>
+  <td>An async iterable of <code>{ key, size }</code> for every key that starts with <code>prefix</code>. Without it, <code>gluon backup</code> leaves this storage's files out and says so. A storage with <code>list</code> must also support <code>overwrite</code> in <code>put</code>, for <code>gluon restore --force</code>.</td>
+</tr>
+<tr>
+  <td><code>location</code></td>
+  <td>no</td>
+  <td>A string that names the place without any secret, such as <code>'s3:https://host/bucket/prefix'</code>.</td>
+</tr>
+<tr>
+  <td><code>prepare()</code></td>
+  <td>no</td>
+  <td>Throw an <code>Error</code> when settings are missing. No network. Called when the running site opens the database (not while building), and by <code>uploads:check</code> and <code>uploads:import</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Collections whose storages have the same <code>location</code> are treated as one storage by backups and
+<code>uploads:check</code>. Do not name your adapter <code>local-disk</code>.</p>
+<p><code>gluon uploads:check</code> tries <code>put</code>, reading, the refusal of a second write, <code>list</code> and <code>delete</code>
+against the configured storage.</p>
+<h2 id="deploying">Deploying</h2>
+<ul>
+<li><strong>Back up the files with the database</strong>: one without the other loses files or leaves orphans.
+<code>gluon backup</code> does both, for a bucket too (see <a href="deployment.html#backups">Backups</a>).</li>
+<li><strong>Request size.</strong> With <code>adapter-node</code>, SvelteKit refuses request bodies over 512 KB unless you
+set <code>BODY_SIZE_LIMIT</code> (e.g. <code>BODY_SIZE_LIMIT=25M</code>). Uploads from the admin panel go through
+SvelteKit, so set it a little above your largest <code>maxFileSize</code>. A reverse proxy in front
+(nginx's <code>client_max_body_size</code>) needs the same. This holds for a bucket too: files are uploaded
+to the app, which puts them in the bucket.</li>
+<li><strong>Serverless hosts</strong> have no lasting disk: use <a href="#s3-compatible-storage"><code>s3Storage</code></a> there.</li>
+</ul>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../media.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html" aria-current="page">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

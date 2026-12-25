@@ -1,0 +1,314 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit log | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="audit-log">Audit log</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#options">Options</a></li><li><a href="#events">Events</a></li><li><a href="#what-is-never-recorded">What is never recorded</a></li><li><a href="#recording-your-own-events">Recording your own events</a></li></ul></details></nav>
+<p>Gluon records who signed in, who changed permissions and who changed content, as structured
+events. Each event goes to one or more <strong>sinks</strong>: JSON lines on the server console, a table in
+your database that admins can read in the admin panel, or your own function.</p>
+<pre><code class="language-js">// cms.config.js
+audit: {
+  sinks: [
+    'console',                                        // JSON lines on stdout (the default)
+    { type: 'database', retentionDays: 365 },         // the &quot;Audit log&quot; collection in the admin
+    async (event) =&gt; { await shipToSiem(event); }     // anything else
+  ]
+}
+</code></pre>
+<p>Without <code>audit</code>, the log is <strong>on in production</strong> (<code>NODE_ENV=production</code>) with the console sink,
+and off in development and tests. <code>audit: false</code> turns it off, <code>audit: true</code> turns it on with the
+console sink.</p>
+<h2 id="options">Options</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>enabled</code></td>
+  <td><code>true</code> when <code>audit</code> is an object</td>
+  <td>Record events at all.</td>
+</tr>
+<tr>
+  <td><code>sinks</code></td>
+  <td><code>['console']</code></td>
+  <td>Where events go (below).</td>
+</tr>
+<tr>
+  <td><code>permissionFields</code></td>
+  <td><code>['roles']</code></td>
+  <td>Fields of auth collections whose changes are permission changes: they also give a <code>user.roles.changed</code> event, with the old and new values.</td>
+</tr>
+<tr>
+  <td><code>onError</code></td>
+  <td>—</td>
+  <td><code>(error, { sink, event }) =&gt; void</code>, called when a sink fails.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="sinks">Sinks</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Sink</th>
+  <th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>'console'</code> or <code>{ type: 'console', write }</code></td>
+  <td>One JSON object per line, with <code>&quot;log&quot;: &quot;gluon.audit&quot;</code> so a log collector can route it. <code>write(line)</code> replaces <code>console.log</code>.</td>
+</tr>
+<tr>
+  <td><code>'database'</code> or <code>{ type: 'database', retentionDays, access }</code></td>
+  <td>Stores events in the system collection <code>gluon-audit-log</code> (table <code>gluon_audit_log</code>). See below.</td>
+</tr>
+<tr>
+  <td>a function</td>
+  <td>Called with each event. May be <code>async</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>A sink never slows down or breaks a request: sinks run in the background (<code>cms.settle()</code> waits for
+them), and an error in one, thrown or rejected, is written to the server log (redacted), counted in
+<code>cms.audit.failures</code> and passed to <code>onError</code>. The other sinks still get the event.</p>
+<h3 id="the-database-sink">The database sink</h3>
+<ul>
+<li>The <strong>Audit log</strong> collection appears under <strong>System</strong> in the admin panel, read-only, for users
+whose <code>roles</code> include <code>admin</code>. Change who can read it with
+<code>{ type: 'database', access: { read: ({ user }) =&gt; … } }</code>.</li>
+<li>It is <strong>append-only</strong>: its <code>create</code>, <code>update</code> and <code>delete</code> access always refuse, in the admin
+panel, the REST API and the Local API (even for admins). Gluon writes events directly, without
+hooks. Attempts to write to it are themselves recorded as <code>denied</code>.</li>
+<li><strong>Retention:</strong> events older than <code>retentionDays</code> (default 365; <code>0</code> keeps everything) are deleted,
+at most once an hour while events are written. For a quiet site, run <code>await cms.audit.purge()</code>
+from a scheduled job.</li>
+<li>It is an ordinary table, so <strong>production needs a migration</strong> after you add the sink:
+<code>npx gluon migrate:create audit_log</code>, then <code>npx gluon migrate</code>.</li>
+<li>Columns: <code>timestamp</code>, <code>type</code>, <code>outcome</code>, <code>origin</code>, <code>actor_type</code>, <code>actor_id</code>,
+<code>actor_collection</code>, <code>api_key_id</code>, <code>ip</code>, <code>user_agent</code>, <code>target_collection</code>, <code>target_global</code>,
+<code>target_id</code>, <code>target_locale</code>, <code>changes</code> (comma-separated field names), <code>details</code> (JSON text).</li>
+</ul>
+<h2 id="events">Events</h2>
+<p>Every event has this shape:</p>
+<pre><code class="language-js">{
+  id: '0193f1c2-…',                 // UUIDv7, sortable by time
+  timestamp: '2026-12-21T09:30:00.000Z',
+  type: 'content.update',
+  outcome: 'success',               // 'success' | 'failure' | 'denied'
+  origin: 'admin',                  // 'admin' | 'rest' | 'local'
+  actor: { type: 'user', id: '…', collection: 'users' },
+  ip: '203.0.113.7',
+  userAgent: 'Mozilla/5.0 …',
+  target: { collection: 'pages', id: '…', locale: 'en' },   // or { global: 'site-settings' }
+  changes: ['title', 'layout'],     // names of changed fields, never their values
+  details: {}                       // per type, below
+}
+</code></pre>
+<ul>
+<li><strong><code>actor.type</code></strong>: <code>user</code> (signed in), <code>apiKey</code> (a user's API key; <code>actor.apiKeyId</code> names the key),
+<code>system</code> (server code with <code>overrideAccess</code> and no user), <code>anonymous</code> (nobody signed in).</li>
+<li><strong><code>origin</code></strong>: <code>admin</code> for requests to the admin panel, <code>rest</code> for the REST API, <code>local</code> for
+Local API calls from your own code (site pages, hooks, scripts). Requests passing through
+<code>cms.handle</code> also carry the visitor's <code>ip</code> and <code>userAgent</code>; calls from scripts have neither.</li>
+</ul>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Type</th>
+  <th>When</th>
+  <th><code>target</code> / <code>details</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>auth.login.success</code></td>
+  <td>A password login succeeded.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.login.failure</code></td>
+  <td>A login failed.</td>
+  <td>the account if it exists; <code>details.reason</code>: <code>invalid_credentials</code>, <code>locked</code> or <code>unknown_account</code> (the email typed is then <strong>not</strong> recorded: it may be a password typed in the wrong box)</td>
+</tr>
+<tr>
+  <td><code>auth.lockout</code></td>
+  <td>Too many failures locked the account.</td>
+  <td>the account; <code>details.lockTime</code> (seconds)</td>
+</tr>
+<tr>
+  <td><code>auth.logout</code></td>
+  <td>A session was ended.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.password.reset.requested</code></td>
+  <td>Someone asked for a reset link.</td>
+  <td>the account (<code>outcome: failure</code>, <code>reason: unknown_account</code> when there is none)</td>
+</tr>
+<tr>
+  <td><code>auth.password.reset.completed</code></td>
+  <td>A reset link was used.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.password.reset.failed</code></td>
+  <td>A reset link was invalid or expired.</td>
+  <td><code>details.reason</code>: <code>invalid_token</code> or <code>expired</code></td>
+</tr>
+<tr>
+  <td><code>auth.first_user.registered</code></td>
+  <td>The first account was created from the setup screen.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.apikey.created</code> / <code>auth.apikey.revoked</code></td>
+  <td>A user created or revoked an API key.</td>
+  <td>the owner; <code>details.apiKeyId</code>, <code>details.apiKeyName</code></td>
+</tr>
+<tr>
+  <td><code>auth.apikey.invalid</code></td>
+  <td>A REST request sent an API key that does not match.</td>
+  <td><code>details.path</code></td>
+</tr>
+<tr>
+  <td><code>auth.unlock</code></td>
+  <td>Someone unlocked a locked account.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.mfa.challenge</code></td>
+  <td>A correct password for an account with two-factor authentication; a code is asked for next. <code>auth.login.success</code> follows only after the code (<code>details.secondFactor</code>: <code>totp</code> or <code>recovery_code</code>); a wrong code is <code>auth.login.failure</code> with <code>reason: 'invalid_code'</code>.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.mfa.enabled</code></td>
+  <td>A user turned two-factor authentication on.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.mfa.disabled</code></td>
+  <td>A user turned their own two-factor authentication off.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.mfa.reset</code></td>
+  <td>An administrator turned off another user's two-factor authentication.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.mfa.recovery_codes.regenerated</code></td>
+  <td>A user replaced their recovery codes.</td>
+  <td>the account</td>
+</tr>
+<tr>
+  <td><code>auth.sessions.revoked</code></td>
+  <td>Someone signed a user out everywhere.</td>
+  <td>the account; <code>details.ended</code></td>
+</tr>
+<tr>
+  <td><code>user.created</code> / <code>user.updated</code> / <code>user.deleted</code></td>
+  <td>A document of an auth collection was written.</td>
+  <td>the account; <code>changes</code></td>
+</tr>
+<tr>
+  <td><code>user.roles.changed</code></td>
+  <td>A permission field (<code>permissionFields</code>) changed, on create or update.</td>
+  <td>the account; <code>details.changes: [{ field, from, to }]</code> (values are recorded for these fields only)</td>
+</tr>
+<tr>
+  <td><code>user.password.changed</code></td>
+  <td>A password was set through an update.</td>
+  <td>the account; <code>changes: ['password']</code></td>
+</tr>
+<tr>
+  <td><code>content.create</code> / <code>content.update</code> / <code>content.delete</code></td>
+  <td>A document of any other collection, or a global, was written. <code>content.delete</code> means deleted for good.</td>
+  <td>the document; <code>changes</code>; <code>details.draft</code> for draft saves</td>
+</tr>
+<tr>
+  <td><code>content.trash</code> / <code>content.untrash</code></td>
+  <td>A document was moved to the <a href="config.html#trash">trash</a>, or restored from it. A refused restore is recorded as a <code>denied</code> <code>content.untrash</code>.</td>
+  <td>the document</td>
+</tr>
+<tr>
+  <td><code>content.publish</code> / <code>content.unpublish</code></td>
+  <td>A draft was published, or taken off the site.</td>
+  <td>the document; <code>target.locale</code> (<code>all</code> for every language)</td>
+</tr>
+<tr>
+  <td><code>content.schedule</code></td>
+  <td>A <a href="drafts.html#scheduled-publishing">scheduled</a> publish or unpublish was set or cancelled. A refused attempt is <code>denied</code>.</td>
+  <td>the document; <code>target.locale</code>; <code>details.publishAt</code> and <code>details.unpublishAt</code>, whichever were given, in UTC (<code>null</code>: cancelled)</td>
+</tr>
+<tr>
+  <td><code>content.restore</code></td>
+  <td>An old version was restored.</td>
+  <td>the document; <code>changes</code>; <code>details.versionId</code></td>
+</tr>
+<tr>
+  <td><code>site.rebuild</code></td>
+  <td>A site rebuild was requested with the admin panel's <strong>Rebuild site</strong> or <strong>Update site</strong> button or <code>cms.rebuild.now()</code>. <code>outcome: 'failure'</code> when the deploy hook or <code>trigger</code> failed, or a page could not be updated.</td>
+  <td><code>details.pending</code>: changes that were waiting (rebuilds that content changes, starts and retries do by themselves are not recorded)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Notes:</p>
+<ul>
+<li><strong>Refused writes</strong> (access control said no) are recorded with <code>outcome: 'denied'</code> and
+<code>details.reason</code> <code>forbidden</code> or <code>unauthenticated</code>, under the type the write would have had.</li>
+<li>A write is recorded <strong>after its transaction commits</strong>. If a hook throws and the write is rolled
+back, nothing is recorded.</li>
+<li><strong>Autosaves</strong> of drafts are not recorded (there would be one every few seconds while someone
+types); saving a draft deliberately, publishing and unpublishing are.</li>
+<li>What a <strong>schedule</strong> carries out is recorded as <code>content.publish</code> or <code>content.unpublish</code> with
+<code>details.scheduled: true</code> and the actor <code>system</code>. Each attempt that fails is recorded with the
+outcome <code>failure</code>, <code>details.attempts</code> and <code>details.error</code>. Who set the date is in the earlier
+<code>content.schedule</code> event.</li>
+<li>Writes through every entry point are recorded: the admin panel, the REST API and Local API calls
+(<code>cms.create(…)</code>, <code>locals.cms.update(…)</code>, hooks, seed scripts).</li>
+</ul>
+<h2 id="what-is-never-recorded">What is never recorded</h2>
+<p>Field <strong>values</strong> are not stored (only field names), except the values of <code>permissionFields</code>. On
+top of that, every event goes through the same redaction as Gluon's server log before it reaches
+any sink: passwords, reset tokens and links, session tokens, API keys, <code>Authorization</code> and
+<code>Cookie</code> values, TOTP secrets and long token-like strings are replaced by <code>[REDACTED]</code>. See
+<a href="auth.html#logs-and-redaction">auth.md</a>.</p>
+<h2 id="recording-your-own-events">Recording your own events</h2>
+<pre><code class="language-js">cms.audit.record({ type: 'export.downloaded', user: locals.user, target: { collection: 'orders' }, details: { rows: 120 } });
+</code></pre>
+<p><code>record</code> fills in the id, time, origin, address, user agent and actor (from <code>user</code>), and redacts
+the event. The constants for Gluon's own types are exported as <code>AUDIT_EVENTS</code> from <code>gluon-cms</code>.</p>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../audit-log.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html" aria-current="page">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

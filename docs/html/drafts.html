@@ -1,0 +1,378 @@
+<!doctype html>
+<!-- Existing Gluon palette; a reading-first manual with static wayfinding and no runtime. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drafts, versions and live preview | Gluon CMS docs</title>
+  <link rel="stylesheet" href="manual.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame"><a href="index.html">Gluon CMS <span>Documentation</span></a>
+    <a class="jump" href="#docs-nav">All guides</a></div>
+  </header>
+  <div class="frame layout">
+    <main id="main" tabindex="-1">
+      <article>
+<h1 id="drafts-versions-and-live-preview">Drafts, versions and live preview</h1>
+<nav id="section-nav" aria-label="On this page"><details><summary>On this page</summary><ul><li><a href="#turning-it-on">Turning it on</a></li><li><a href="#who-sees-what">Who sees what</a></li><li><a href="#saving-and-publishing">Saving and publishing</a></li><li><a href="#scheduled-publishing">Scheduled publishing</a></li><li><a href="#versions">Versions</a></li><li><a href="#in-the-admin-panel">In the admin panel</a></li><li><a href="#drafts-and-the-trash">Drafts and the trash</a></li><li><a href="#live-preview">Live preview</a></li><li><a href="#rest-api">REST API</a></li><li><a href="#storage">Storage</a></li><li><a href="#limits-in-this-version">Limits in this version</a></li></ul></details></nav>
+<p>Editors can save work without publishing it, publish one language at a time, look back through
+every saved version, restore an old one, and watch the real page change in a side panel while
+they edit. They can also <a href="#scheduled-publishing">schedule</a> when a language goes live and when it
+comes off the site.</p>
+<h2 id="turning-it-on">Turning it on</h2>
+<pre><code class="language-js">// cms.config.js, a collection or a global
+{
+  slug: 'pages',
+  versions: { drafts: true },
+  // …
+}
+</code></pre>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Option</th>
+  <th>Default</th>
+  <th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>versions: true</code></td>
+  <td>—</td>
+  <td>Keep a history of every save. Saves go live at once (no drafts).</td>
+</tr>
+<tr>
+  <td><code>versions.drafts</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code>: saving and publishing are separate.</td>
+</tr>
+<tr>
+  <td><code>versions.drafts.autosave</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code> or <code>{ interval }</code> (milliseconds, at least 200, default 800): the admin saves a draft while the editor types.</td>
+</tr>
+<tr>
+  <td><code>versions.drafts.schedule</code></td>
+  <td><code>false</code></td>
+  <td><code>true</code>: editors can set a date and time to publish or unpublish. Needs a migration. See <a href="#scheduled-publishing">Scheduled publishing</a>.</td>
+</tr>
+<tr>
+  <td><code>versions.maxPerDoc</code></td>
+  <td><code>100</code></td>
+  <td>How many versions to keep per document. The newest publish of each language is always kept.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Versions are not available on auth or upload collections.</p>
+<h2 id="who-sees-what">Who sees what</h2>
+<ul>
+<li><strong>Visitors, and any read without <code>draft: true</code>, see what is published.</strong> A document that has
+never been published does not exist for them (<code>findByID</code> throws <code>NotFound</code>, lists leave it out).</li>
+<li><strong>On a site with several languages, each language is published on its own.</strong> Until the Arabic
+version is published, a read in Arabic does not find the document, even when the English one is
+live: <code>/ar/pages/about</code> is a 404 while <code>/pages/about</code> works.</li>
+<li><strong>Drafts are read with <code>draft: true</code></strong>, which needs the <code>readVersions</code> access permission. By
+default <code>readVersions</code> is the same as <code>update</code>: whoever may edit a document may see its draft.
+Asking for drafts without permission is refused with <code>Forbidden</code>.</li>
+</ul>
+<pre><code class="language-js">await cms.find({ collection: 'pages' });                             // published only
+await cms.find({ collection: 'pages', draft: true, user });          // latest drafts, if allowed
+await cms.findByID({ collection: 'pages', id, draft: true, user, locale: 'all' });
+</code></pre>
+<p>Nested reads (relationships loaded with <code>depth</code>) follow the same rule: a published page shows
+the published versions of what it links to. So do filters across a relationship, such as
+<code>where: { 'page.title': { like: 'x' } }</code>: without <code>draft: true</code> they do not see drafts.</p>
+<h3 id="_status-and-_changed"><code>_status</code> and <code>_changed</code></h3>
+<p>Documents read from a collection with drafts carry <code>_status</code>: <code>'published'</code> or <code>'draft'</code> in the
+language read (with <code>locale: 'all'</code>, one per language: <code>{ en: 'published', ar: 'draft' }</code>). Draft
+reads also carry <code>_changed</code>: <code>true</code> when the draft differs from what is published.</p>
+<p><code>_status</code> works in <code>where</code>, in the language of the query:</p>
+<pre><code class="language-js">await cms.find({ collection: 'pages', draft: true, user, locale: 'ar', where: { _status: { equals: 'draft' } } });
+</code></pre>
+<h2 id="saving-and-publishing">Saving and publishing</h2>
+<pre><code class="language-js">// Save a draft: `required` is not checked yet, so unfinished work can be saved. Types, lengths,
+// min/max and custom validate functions still run. What is published does not change.
+await cms.update({ collection: 'pages', id, data, draft: true, user });
+
+// Save and publish the language written to (the default locale here).
+await cms.update({ collection: 'pages', id, data, user });
+
+// Publish what is saved, in one language or all of them.
+await cms.publish({ collection: 'pages', id, locale: 'ar', user });
+await cms.publish({ collection: 'pages', id, locale: 'all', user });
+await cms.publish({ global: 'announcement', user });
+
+// Take a language (or all of them) off the site. The content is kept as a draft.
+await cms.unpublish({ collection: 'pages', id, locale: 'ar', user });
+</code></pre>
+<ul>
+<li><strong>Publishing checks everything</strong>, including <code>required</code>, for the language being published. A
+required localized field means &quot;required in that language&quot;. With <code>locale: 'all'</code>, each error
+says which language it is in (<code>{ path: 'title', locale: 'ar', message }</code>), and nothing is
+published unless every language passes.</li>
+<li><strong>Shared fields are shared.</strong> Fields that are not localized (a slug, a hero image) have one
+value for every language, so publishing any language publishes their current draft too, and
+the live pages in other languages change with it. The admin panel asks before doing that.</li>
+<li>Writing without <code>draft</code> (the REST API and the Local API's default) saves <strong>and</strong> publishes the
+language written, so code that does not know about drafts keeps working.</li>
+<li>Unique values are checked against every other document's latest draft, and again when
+publishing against what is live: if another document still has the value published (even
+though its draft has moved on), publishing is refused with an error on that field.</li>
+<li><code>afterChange</code> hooks get <code>draft: true | false</code> and, for publish and unpublish, <code>publish: { action: 'publish' | 'unpublish', locale }</code> (locale <code>null</code> means every language).</li>
+</ul>
+<h2 id="scheduled-publishing">Scheduled publishing</h2>
+<p>Set a date and time at which a language is published, taken off the site, or both.</p>
+<pre><code class="language-js">{ slug: 'pages', versions: { drafts: { schedule: true } } }            // may be combined with autosave
+</code></pre>
+<p>It is off unless you ask for it, per collection or global. Turning it on for the first time adds
+one internal table, <code>_gluon_schedules</code>, so production needs a migration:
+<code>npx gluon migrate:create add_schedules</code>, then <code>npx gluon migrate</code>.</p>
+<pre><code class="language-js">// ISO 8601 with a time and a zone. `null` cancels, leaving a date out keeps what is planned.
+const { entries, problems } = await cms.schedule({
+  collection: 'pages', id, locale: 'ar',
+  publishAt: '2027-03-01T09:00:00+03:00',
+  unpublishAt: '2027-04-01T00:00:00+03:00',
+  user
+});
+await cms.schedule({ collection: 'pages', id, locale: 'ar', unpublishAt: null, user });  // cancel one
+await cms.findSchedule({ collection: 'pages', id, user });  // every language, by date
+</code></pre>
+<h3 id="what-happens-at-the-time">What happens at the time</h3>
+<ul>
+<li><strong>The latest saved draft is published.</strong> Nothing is copied when you schedule: an edit saved
+afterwards is what goes live. Autosaved drafts count. To keep unfinished work off the site,
+publish or cancel before you go on editing.</li>
+<li><strong>One language or all.</strong> Each document and language has at most one planned publish and one
+planned unpublish; scheduling again replaces it. <code>locale: 'all'</code> writes one entry for each
+language, and each is carried out on its own, so one can fail while another goes live. Sites
+without localization have one, with <code>locale: null</code>.</li>
+<li><strong>Shared fields go live with any language.</strong> Fields that are not localized have one value, so a
+scheduled publish of Arabic also changes them on the live English page. Unlike publishing by hand,
+there is no question at that moment.</li>
+<li><strong>The dates must be in the future.</strong> For one language, the unpublish date must be after the
+publish date, also when you give only one and the other is already planned.</li>
+<li><strong>Publishing by hand replaces the plan.</strong> Publishing a language, or saving in a way that
+publishes, removes its planned publish. Unpublishing it by hand removes its planned unpublish.
+The other one stays.</li>
+<li>A global has to have been saved once before it can be scheduled.</li>
+<li>Scheduling does not change the document, its <code>updatedAt</code> or its version history. The publish
+that happens later is recorded as a version, like any publish.</li>
+</ul>
+<h3 id="time-zones">Time zones</h3>
+<p>Times are stored in UTC. In the admin panel you choose a time in your own time zone, which the
+panel names, and each person sees it in theirs. In code and in the REST API give a zone: <code>Z</code> or an
+offset such as <code>+03:00</code>.</p>
+<h3 id="access">Access</h3>
+<p>Scheduling and cancelling need <code>update</code>, as publishing does; reading the plan needs
+<code>readVersions</code>. The right is checked when the date is set. At the time, Gluon does the work itself,
+with no user and without access checks, even if the person who scheduled it has since lost access
+or been deleted. <a href="config.html#hooks">Hooks</a> run as for any publish, with <code>req.user</code> empty.</p>
+<h3 id="precision-servers-and-downtime">Precision, servers and downtime</h3>
+<ul>
+<li>The app looks for due entries every 30 seconds, and once shortly after it starts, so a change
+happens up to that much after its time. Set <a href="config.html#top-level"><code>scheduler</code></a> for another
+interval. A server that does not run all the time needs
+<a href="deployment.html#scheduled-publishing"><code>gluon schedule:run</code></a>.</li>
+<li>With several servers, or after a restart, each entry is carried out <strong>once</strong>.</li>
+<li>Your own long-running scripts that call <code>createCMS</code> with the site's config look for due entries
+too. Pass a config with <code>scheduler: false</code> where you do not want that.</li>
+<li><strong>After downtime</strong>, everything overdue is carried out at the next run. If both entries of a
+language are overdue, they run in the order of their dates.</li>
+<li><strong>After restoring a backup</strong>, entries in it that are now in the past run at once. To check them
+first, see <a href="deployment.html#scheduled-publishing">deployment.md</a>.</li>
+</ul>
+<h3 id="when-it-fails">When it fails</h3>
+<ul>
+<li>A draft that does not pass the publishing checks (an empty required field, say) is <strong>not</strong>
+published. The entry is kept, marked as failed with its errors, and is not tried again until you
+schedule it again. <code>cms.schedule</code> returns these as <code>problems</code> straight away, so you can finish
+the draft before the time comes. Scheduling an unfinished draft is allowed.</li>
+<li>Any other error, such as a database that is busy or a hook that throws, is tried again 1, 5, 15
+and 60 minutes later, and then marked as failed.</li>
+<li>Failures are written to the server log and the <a href="audit-log.html">audit log</a>, and shown in the admin
+panel, on the entry and in the list. Nobody is sent an email.</li>
+<li>An entry that runs removes an earlier one of the other kind for that language, so a late retry
+cannot undo it.</li>
+</ul>
+<p><strong>Turning it off.</strong> Removing <code>schedule</code> from one collection or global leaves its entries in the
+table, where they are ignored; turn it on again and the overdue ones run. Removing it from all of
+them removes the table, and every plan with it, at the next migration (which needs
+<code>--accept-drops</code>).</p>
+<h2 id="versions">Versions</h2>
+<p>Every save adds a version: a full copy of the document in every language, with who saved it,
+when, and its status (<code>draft</code>, or <code>published</code> with the language published). An autosave replaces
+the previous autosave instead of adding one each time.</p>
+<pre><code class="language-js">const { docs } = await cms.findVersions({ collection: 'pages', id, user, page: 1, limit: 20 });
+// docs: [{ id, parent, createdAt, updatedAt, status, publishedLocale, autosave, author }]
+
+const v = await cms.findVersionByID({ collection: 'pages', id: versionId, user, locale: 'ar' });
+// v.version is the document as it was, read like any document (access rules apply).
+
+await cms.restoreVersion({ collection: 'pages', id: versionId, user });
+</code></pre>
+<ul>
+<li>Reading versions needs <code>readVersions</code>; restoring needs <code>update</code>.</li>
+<li><strong>Restoring</strong> makes the old version the current draft (with drafts on) or the live content
+(without). Links to documents deleted since are dropped. Restoring does not publish: publish
+afterwards. Note that a version holds every language, so restoring one from before Arabic was
+written also brings back an empty Arabic draft (the published Arabic page is not affected).</li>
+</ul>
+<h2 id="in-the-admin-panel">In the admin panel</h2>
+<ul>
+<li><strong>Save draft</strong> and <strong>Publish ‹language›</strong> buttons, with <strong>Publish all languages</strong> and
+<strong>Unpublish</strong> under &quot;More publishing options&quot;. <code>Ctrl</code>/<code>⌘</code>+<code>S</code> saves a draft; publishing is
+always a click.</li>
+<li>A status label per language: <em>Published</em>, <em>Changed since publishing</em> or <em>Not published</em>.</li>
+<li>When publishing one language would also change shared fields on another live language, the
+panel lists those fields and asks first.</li>
+<li>Lists get a <strong>Status</strong> column and a status filter.</li>
+<li>With <code>schedule</code>, a <strong>Schedule</strong> section on existing entries, what is planned for each language
+with a button to cancel it, and the dates beside the status in lists. See
+<a href="admin.html#scheduled-publishing">admin.md</a>.</li>
+<li><strong>Version history</strong> (from the edit view): every version with its date, status and author; a
+version's page compares it with the current draft, field by field, and can restore it.</li>
+</ul>
+<p>If someone else saves the same entry while you edit it, autosave pauses and a banner asks you to
+review the changes, so that neither person's work is lost without notice. See
+<a href="admin.html#when-two-people-edit-the-same-entry">When two people edit the same entry</a>.</p>
+<h2 id="drafts-and-the-trash">Drafts and the trash</h2>
+<p>With <a href="config.html#trash"><code>trash</code></a>, moving a document to the trash takes it off the site in every
+language. Its draft, what is published and its version history are kept, and a restore brings them
+back as they were, so published languages are live again at once. To keep it off the site after
+restoring, unpublish it afterwards. A document in the trash cannot be published, unpublished or
+edited, and its versions cannot be read until it is restored. Reading the trash needs
+<code>readVersions</code> as well as <code>read</code> and <code>delete</code>, and always shows the drafts.</p>
+<p><a href="#scheduled-publishing">Scheduled</a> entries of a document in the trash wait. After a restore, the
+overdue ones are carried out at the next run, which can put a language on the site soon after:
+check what is planned. Permanent deletion removes them.</p>
+<h2 id="live-preview">Live preview</h2>
+<p>Editors see the real page beside the form, updating as they type.</p>
+<pre><code class="language-js">{
+  slug: 'pages',
+  versions: { drafts: true },
+  admin: {
+    livePreview: {
+      // A path on your site, worked out on the server from the document and the language.
+      url: ({ data, locale }) =&gt; `${locale === 'ar' ? '/ar' : ''}/pages/${data.slug}`,
+      // Optional sizes to try, besides &quot;fit the panel&quot;.
+      breakpoints: [
+        { label: 'Mobile', width: 375, height: 667 },
+        { label: 'Tablet', width: 768, height: 1024 }
+      ]
+    }
+  }
+}
+</code></pre>
+<p>On the site, read with <code>locals.cms</code> (not the server's own <code>cms</code>) and add the <code>&lt;LivePreview /&gt;</code>
+component once, for example in the site's root layout:</p>
+<pre><code class="language-svelte">&lt;!-- src/routes/(site)/+layout.svelte --&gt;
+&lt;script&gt;
+  import { LivePreview } from 'gluon-cms/components';
+  let { children } = $props();
+&lt;/script&gt;
+
+&lt;LivePreview /&gt;
+{@render children()}
+</code></pre>
+<p>How it works:</p>
+<ol>
+<li>Opening the panel sets a <strong>preview cookie</strong> for this browser: <code>HttpOnly</code>, <code>SameSite=Strict</code>,
+valid for an hour, and only valid together with the editor's own session (it is an HMAC of the
+session id, keyed with <code>secret</code>). Closing the panel or signing out removes it.</li>
+<li>While the cookie is there, <code>locals.cms</code> reads <strong>drafts the editor may see</strong> (<code>locals.preview</code>
+is <code>true</code>). Anyone else, or the same browser after the session ends, gets the published page.
+Preview responses are sent with <code>Cache-Control: private, no-store</code> and
+<code>Content-Security-Policy: frame-ancestors 'self'</code>.</li>
+<li>While the panel is open, the form saves a draft shortly after each change (as an autosave,
+even on collections without autosave), then tells the page to reload its data. With
+<code>&lt;LivePreview /&gt;</code> the page calls <code>invalidateAll()</code> and keeps its scroll position; without it,
+the panel reloads the frame.</li>
+</ol>
+<p>The preview URL must be a path on the same site (starting with <code>/</code>): the admin and the page share
+the origin, so no cross-origin trust is involved.</p>
+<h2 id="rest-api">REST API</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+  <th>Request</th>
+  <th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><code>GET /api/pages?draft=true</code></td>
+  <td>latest drafts (needs <code>readVersions</code>)</td>
+</tr>
+<tr>
+  <td><code>POST /api/pages?draft=true</code>, <code>PATCH /api/pages/:id?draft=true</code></td>
+  <td>save without publishing</td>
+</tr>
+<tr>
+  <td><code>PATCH …?draft=true&amp;autosave=true</code></td>
+  <td>the same, replacing the last autosave version</td>
+</tr>
+<tr>
+  <td><code>POST /api/pages/:id/publish?locale=ar</code></td>
+  <td>publish (<code>locale=all</code> for every language)</td>
+</tr>
+<tr>
+  <td><code>POST /api/pages/:id/unpublish?locale=ar</code></td>
+  <td>unpublish</td>
+</tr>
+<tr>
+  <td><code>GET /api/pages/:id/schedule</code></td>
+  <td>what is <a href="rest-api.html#scheduled-publishing">scheduled</a>, every language (needs <code>readVersions</code>)</td>
+</tr>
+<tr>
+  <td><code>POST /api/pages/:id/schedule?locale=ar</code></td>
+  <td>set or cancel dates</td>
+</tr>
+<tr>
+  <td><code>GET /api/pages/:id/versions?page=1&amp;limit=20</code></td>
+  <td>versions, newest first</td>
+</tr>
+<tr>
+  <td><code>GET /api/pages/versions/:versionId?locale=ar</code></td>
+  <td>one version</td>
+</tr>
+<tr>
+  <td><code>POST /api/pages/versions/:versionId/restore</code></td>
+  <td>restore</td>
+</tr>
+<tr>
+  <td><code>GET/POST /api/globals/:slug/…</code></td>
+  <td>the same for globals (<code>/publish</code>, <code>/unpublish</code>, <code>/schedule</code>, <code>/versions</code>, <code>/versions/:id</code>, <code>/versions/:id/restore</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="storage">Storage</h2>
+<p>Drafts live in the collection's normal tables, which always hold each document's latest state.
+A collection with drafts also gets a <strong>published copy</strong> (<code>&lt;table&gt;_published</code>,
+<code>&lt;table&gt;_published_locales</code>, <code>&lt;table&gt;_published_rels</code>), which holds what visitors see, one row per
+published language. Versions are kept in <code>_&lt;table&gt;_versions</code> as JSON snapshots. Migrations create
+all of these from the config like any other table.</p>
+<h2 id="limits-in-this-version">Limits in this version</h2>
+<ul>
+<li>Filtering on <code>_status</code> while reading drafts loads the ids of published documents first; fine for
+thousands of documents, slower for very large collections.</li>
+<li>Unpublishing is not recorded as a version.</li>
+<li>Restoring does not run <code>beforeValidate</code>/<code>beforeChange</code> hooks (the version was valid when saved).</li>
+<li>The history compares a version with the current draft, not two arbitrary versions.</li>
+</ul>
+
+      </article>
+      <footer><a href="index.html">Documentation home</a> · <a href="../drafts.md">Source file</a></footer>
+    </main>
+    <nav id="docs-nav" aria-label="All guides" tabindex="-1">
+<p>Start here</p><ul><li><a href="index.html">Project handbook</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="example.html">Example site</a></li><li><a href="workspace.html">Workspace overview</a></li></ul>
+<p>Editing</p><ul><li><a href="admin.html">Admin panel</a></li><li><a href="drafts.html" aria-current="page">Drafts and live preview</a></li><li><a href="localization.html">Languages and RTL</a></li><li><a href="media.html">Media and uploads</a></li></ul>
+<p>Development</p><ul><li><a href="config.html">Configuration</a></li><li><a href="fields.html">Field reference</a></li><li><a href="types.html">Content types</a></li><li><a href="local-api.html">Local API</a></li><li><a href="rest-api.html">REST API</a></li><li><a href="search.html">Search</a></li><li><a href="auth.html">Authentication</a></li><li><a href="payments.html">Payments</a></li></ul>
+<p>Operations</p><ul><li><a href="deployment.html">Deployment</a></li><li><a href="cli.html">CLI and maintenance</a></li><li><a href="postgres.html">Postgres</a></li><li><a href="audit-log.html">Audit log</a></li><li><a href="dependencies.html">Dependencies</a></li></ul>
+<p>Project records</p><ul><li><a href="roadmap.html">Roadmap</a></li><li><a href="architecture.html">Original design</a></li><li><a href="security-review.html">Security review</a></li><li><a href="security.html">Security policy</a></li><li><a href="license.html">MIT license</a></li></ul>
+    </nav>
+  </div>
+</body>
+</html>

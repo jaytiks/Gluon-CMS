@@ -1,0 +1,52 @@
+{
+  "name": "@gluon-cms/db-postgres",
+  "version": "0.1.0",
+  "description": "Postgres database adapter for Gluon CMS (node-postgres, or PGlite for development and tests).",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaytiks/Gluon-CMS.git",
+    "directory": "packages/db-postgres"
+  },
+  "homepage": "https://github.com/jaytiks/Gluon-CMS/tree/main/packages/db-postgres#readme",
+  "bugs": "https://github.com/jaytiks/Gluon-CMS/issues",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "types"
+  ],
+  "dependencies": {
+    "@gluon-cms/drizzle": "workspace:*",
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "@types/pg": "8.23.1"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": ">=0.6.0"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "typescript": "5.9.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./types/index.d.ts",
+        "default": "./src/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.build.json"
+  }
+}

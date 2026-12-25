@@ -1,0 +1,44 @@
+{
+  "name": "@gluon-cms/storage-s3",
+  "version": "0.1.0",
+  "description": "S3-compatible file storage for Gluon CMS (Amazon S3, Cloudflare R2, MinIO and others).",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaytiks/Gluon-CMS.git",
+    "directory": "packages/storage-s3"
+  },
+  "homepage": "https://github.com/jaytiks/Gluon-CMS/tree/main/packages/storage-s3#readme",
+  "bugs": "https://github.com/jaytiks/Gluon-CMS/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "types"
+  ],
+  "peerDependencies": {
+    "gluon-cms": "workspace:^"
+  },
+  "devDependencies": {
+    "@gluon-cms/db-sqlite": "workspace:*",
+    "gluon-cms": "workspace:*",
+    "typescript": "5.9.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./types/index.d.ts",
+        "default": "./src/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.build.json"
+  }
+}
